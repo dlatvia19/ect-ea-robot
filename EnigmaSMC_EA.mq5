@@ -1,6 +1,6 @@
 //+------------------------------------------------------------------+
 //|                                              EnigmaSMC_EA.mq5    |
-//|  EnigmaSMC EA v1.17 — SUPER (SMC + Supply & Demand)               |
+//|  EnigmaSMC EA v1.18 — SUPER (SMC + Supply & Demand)               |
 //|  Smart Money Concept + Supply & Demand + Volume Profile EA (MT5)  |
 //|  Cent account $10 (= 1,000 USC). Telegram controlled.             |
 //|                                                                    |
@@ -69,24 +69,25 @@
 //|   menembus zona itu dulu sebelum TP. Order Block yang sudah ada      |
 //|   TIDAK diduplikasi: OB adalah bentuk S&D versi SMC; S&D di sini    |
 //|   menambah zona fresh + veto, bukan OB kedua.                        |
-//|  DASHBOARD v1.17 — font kecil + BOLD + panel dipanjangin, logika   |
-//|   trading TIDAK berubah: font baris 8, strip/badge font 9 bold     |
-//|   ("Arial Bold"), header 10 bold "E.C.T Engine V3" (user minta      |
-//|   teks kecil/bold biar kebaca — RDP scaling ~150-200% bikin font    |
-//|   point membesar sementara posisi pixel tidak, jadi v1.16 masih     |
-//|   menumpuk di layarnya). Panel DIPANJANGIN: baris 28px, VAL_X=170   |
-//|   (label panjang tidak nempel nilai), lebar 380, event max 30       |
-//|   karakter/baris. Dihitung dengan model scaling 200%: tinggi teks   |
-//|   = font x 2,0, lebar kapital/angka 12px/karakter di font 8.        |
+//|  DASHBOARD v1.18 — jarak vertikal dilebarin lagi + label " :" +    |
+//|   spread pips + BUY/SELL, logika trading TIDAK berubah: header      |
+//|   Y=10, sub Y=42, badge Y=68, strip pertama Y=102, baris 30px,     |
+//|   VAL_X=180 (label " :" tetap tidak nempel nilai), panel 380x758,  |
+//|   event max 30 karakter/baris. Label semua pakai " :" ("Balance :", |
+//|   "Spread :" dst, juga di teks /status Telegram). Spread tampil    |
+//|   live dalam pips ("Melebar %.1f pips", pip = 10 point di simbol    |
+//|   3/5 digit) — bukan angka hardcode. Score tampil BUY/SELL, bukan   |
+//|   LONG/SHORT (juga di /status). Dihitung dengan model scaling 200%: |
+//|   tinggi teks = font x 2,0, kapital/angka 12px/karakter di font 8.  |
 //|   Panel slate terang C'30,41,59' + border C'100,116,139', strip     |
 //|   section biru gaya TW, badge ON/OFF, grid 2 kolom, statistik sesi  |
-//|   nyata, posisi panel diatur InpDashX / InpDashY. v1.17 = v1.16     |
+//|   nyata, posisi panel diatur InpDashX / InpDashY. v1.18 = v1.17     |
 //|   trading logic unchanged — hasil backtest IDENTIK dengan           |
-//|   v1.13/v1.14/v1.15/v1.16, jadi perbandingan v1.12-vs-v1.13 tetap    |
-//|   berlaku (tes v1.17 di periode yang sama).                         |
+//|   v1.13/v1.14/v1.15/v1.16/v1.17, jadi perbandingan v1.12-vs-v1.13    |
+//|   tetap berlaku (tes v1.18 di periode yang sama).                   |
 //+------------------------------------------------------------------+
 #property copyright "EnigmaSMC_EA — paper/demo first, no profit promise"
-#property version   "1.17"
+#property version   "1.18"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -590,7 +591,7 @@ void SendHeartbeat()
          DoubleToString(lcLot, 2), DoubleToString(lcProfit, 2), (long)lcTime);
    }
    string json = StringFormat(
-      "{\"magic\":%I64u,\"version\":\"1.17\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
+      "{\"magic\":%I64u,\"version\":\"1.18\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
       "\"balance\":%s,\"equity\":%s,\"margin\":%s,\"freeMargin\":%s,\"marginLevel\":%s,\"floatingPnL\":%s,"
       "\"tradesToday\":%d,\"dailyPnL\":%s,\"lastClosedPnL\":%s,"
       "\"lastEvent\":\"%s\",\"reportedAt\":\"%s\",\"position\":%s,\"lastClosed\":%s}",
@@ -1469,21 +1470,28 @@ void CheckClose()
 }
 
 //+------------------------------------------------------------------+
-//| Dashboard v1.17 — font kecil + BOLD + panel dipanjangin (v1.16    |
-//| masih menumpuk di RDP scaling ~150-200%: font point ikut scaling    |
+//| Dashboard v1.18 — jarak vertikal dilebarin lagi + label " :" +    |
+//| spread pips + BUY/SELL (v1.17 masih terasa kehimpit: header/sub    |
+//| masih tumpang di RDP scaling ~150-200% — font point ikut scaling    |
 //| DPI, posisi pixel tidak). Font baris 8, strip/badge font 9 bold     |
 //| ("Arial Bold"), header 10 bold "E.C.T Engine V3"; jarak vertikal    |
-//| dilebarin (header Y=10, sub Y=36, badge Y=60, strip pertama Y=94,   |
-//| baris 28px, VAL_X=170, panel 380 lebar, event max 30 karakter/     |
-//| baris). Dihitung dengan model scaling 200%: tinggi teks = font      |
-//| x 2,0, lebar kapital/angka 12px/karakter di font 8. Panel           |
-//| OBJ_RECTANGLE_LABEL slate C'30,41,59' (jelas lebih terang dari      |
-//| chart hitam) + border C'100,116,139'. Strip section biru (gaya TW   |
-//| SNIPER HUNTER V2) + badge TRADING ON/OFF + grid 2 kolom (label      |
-//| kiri | nilai kanan). Nilai dipendekin (Score sisi aktif saja, Bias   |
-//| tanpa suffix, Balance tanpa USD, event max 30 karakter/baris).      |
-//| Posisi panel diatur input InpDashX / InpDashY. Objek dibuat sekali   |
-//| di OnInit; nilai ditulis ulang HANYA bila ada yang berubah          |
+//| dilebarin (header Y=10, sub Y=42, badge Y=68, strip pertama Y=102,  |
+//| baris 30px, VAL_X=180, panel 380x758, event max 30 karakter/       |
+//| baris). Label semua pakai " :" ("Balance :", "Spread :" dst).       |
+//| Spread tampil live dalam pips ("Melebar %.1f pips", pip = 10 point  |
+//| di simbol 3/5 digit). Score tampil BUY/SELL. Dihitung dengan model  |
+//| scaling 200%: tinggi teks = font x 2,0, kapital/angka 12px/        |
+//| karakter di font 8. Panel OBJ_RECTANGLE_LABEL slate C'30,41,59'    |
+//| (jelas lebih terang dari chart hitam) + border C'100,116,139'.     |
+//| Strip section biru (gaya TW SNIPER HUNTER V2) + badge TRADING       |
+//| ON/OFF + grid 2 kolom (label kiri | nilai kanan). Nilai dipendekin  |
+//| (Score sisi aktif saja, Bias tanpa suffix, Balance tanpa USD,       |
+//| event max 30 karakter/baris). Posisi panel diatur input             |
+//| InpDashX / InpDashY. Objek dibuat sekali di OnInit; nilai ditulis   |
+//| ulang HANYA bila ada yang berubah (snapshot string); semua objek    |
+//| dihapus di OnDeinit lewat prefix "ENIGMA_DASH_". CreateDashboard   |
+//| selalu hapus dulu semua objek lama — jadi geometri v1.13/v1.14/     |
+//| v1.15/v1.16/v1.17 tidak pernah tertinggal.                          |
 //| (snapshot string); semua objek dihapus di OnDeinit lewat prefix      |
 //| "ENIGMA_DASH_". CreateDashboard selalu hapus dulu semua objek lama   |
 //| — jadi geometri v1.13/v1.14/v1.15/v1.16 tidak pernah tertinggal.     |
@@ -1500,32 +1508,32 @@ void CheckClose()
 
 //--- geometri panel (offset dari InpDashX / InpDashY, kiri atas)
 #define DASH_W         380
-#define DASH_H         704
+#define DASH_H         758
 #define DASH_LBL_X     14
-#define DASH_VAL_X     170
-#define DASH_ROW_H     28
+#define DASH_VAL_X     180
+#define DASH_ROW_H     30
 #define DASH_HDR_Y     10
-#define DASH_SUB_Y     36
-#define DASH_BADGE_Y   60
+#define DASH_SUB_Y     42
+#define DASH_BADGE_Y   68
 #define DASH_BADGE_W   170
 #define DASH_BADGE_H   24
 #define DASH_STRIP_X   10
 #define DASH_STRIP_W   360
 #define DASH_STRIP_H   22
 //--- posisi strip (offset Y) — STATUS / ACCOUNT / TRADING / STATS / EVENT
-#define DASH_S_STATUS  94
-#define DASH_S_ACCOUNT 204
-#define DASH_S_TRADING 372
-#define DASH_S_STATS   484
-#define DASH_S_EVENT   596
+#define DASH_S_STATUS  102
+#define DASH_S_ACCOUNT 222
+#define DASH_S_TRADING 404
+#define DASH_S_STATS   526
+#define DASH_S_EVENT   648
 //--- baris pertama tiap section (offset Y)
-#define DASH_RB_STATUS  122
-#define DASH_RB_ACCOUNT 232
-#define DASH_RB_TRADING 400
-#define DASH_RB_STATS   512
-#define DASH_EVT_Y1    624
-#define DASH_EVT_Y2    652
-#define DASH_PIPE_Y    680
+#define DASH_RB_STATUS  130
+#define DASH_RB_ACCOUNT 250
+#define DASH_RB_TRADING 432
+#define DASH_RB_STATS   554
+#define DASH_EVT_Y1    676
+#define DASH_EVT_Y2    706
+#define DASH_PIPE_Y    734
 
 //--- baris grid (urutan tampil, global 0..13)
 #define DASH_R_STATE    0
@@ -1623,6 +1631,15 @@ string DashMoneySigned(const double v)
    return StringFormat("%s%.2f USC", v >= 0 ? "+" : "", v);
 }
 
+// Spread LIVE dalam pips (bukan points) — JANGAN hardcode: pip = 10 point
+// di simbol 3/5 digit (EURUSD 5 digit: 6 pts = 0.6 pips), 1 point di
+// simbol 2/4 digit. Dipakai panel dashboard + teks /status Telegram.
+double SpreadPips()
+{
+   double pipSize = ((_Digits == 3 || _Digits == 5) ? _Point * 10.0 : _Point);
+   return (SymbolInfoDouble(_Symbol, SYMBOL_ASK) - SymbolInfoDouble(_Symbol, SYMBOL_BID)) / pipSize;
+}
+
 void DashStrip(const int s, const string text)
 {
    string rect = DASH_PREFIX + "STRIP_" + IntegerToString(s);
@@ -1651,10 +1668,10 @@ void CreateDashboard()
    DashStrip(3, "STATISTICS (SESSION)");
    DashStrip(4, "LAST EVENT");
 
-   string labels[DASH_ROWS] = {"State", "Bias", "Score",
-                               "Balance", "Equity", "Free Margin", "Floating P/L", "Daily P/L",
-                               "Position", "Trades Today", "Spread",
-                               "Total Trades", "Wins", "Win Rate"};
+   string labels[DASH_ROWS] = {"State :", "Bias :", "Score :",
+                               "Balance :", "Equity :", "Free Margin :", "Floating P/L :", "Daily P/L :",
+                               "Position :", "Trades Today :", "Spread :",
+                               "Total Trades :", "Wins :", "Win Rate :"};
    for(int r = 0; r < DASH_ROWS; r++)
    {
       int y = DashRowY(r);
@@ -1684,8 +1701,6 @@ void UpdateDashboard()
    ulong t;
    if(HasOwnPosition(t))
       posTxt = StringFormat("%s @ %.5f", (g_openDir == 1 ? "BUY" : "SELL"), g_openEntry);
-   double spread = (SymbolInfoDouble(_Symbol, SYMBOL_ASK) -
-                    SymbolInfoDouble(_Symbol, SYMBOL_BID)) / _Point;
    string evt = StringSubstr(g_lastEvent, 0, 60);   // 2 baris x 30 karakter — muat di panel 380px
    string evt1 = StringSubstr(evt, 0, 30);
    string evt2 = StringSubstr(evt, 30, 30);
@@ -1693,11 +1708,11 @@ void UpdateDashboard()
    string vals[DASH_ROWS];
    vals[DASH_R_STATE]   = StateText(g_state);
    vals[DASH_R_BIAS]    = biasTxt;
-   // Score: hanya sisi aktif (pendek — muat di panel 340px).
+   // Score: hanya sisi aktif (pendek — muat di panel 380px). BUY/SELL, bukan LONG/SHORT.
    if(g_scoreLong > 0 && g_scoreLong >= g_scoreShort)
-      vals[DASH_R_SCORE] = StringFormat("LONG %d/%d", g_scoreLong, ScoreMax());
+      vals[DASH_R_SCORE] = StringFormat("BUY %d/%d", g_scoreLong, ScoreMax());
    else if(g_scoreShort > 0)
-      vals[DASH_R_SCORE] = StringFormat("SHORT %d/%d", g_scoreShort, ScoreMax());
+      vals[DASH_R_SCORE] = StringFormat("SELL %d/%d", g_scoreShort, ScoreMax());
    else
       vals[DASH_R_SCORE] = "—";
    vals[DASH_R_BALANCE] = StringFormat("%.0f USC", balance);   // tanpa suffix USD — pendek, muat di panel
@@ -1707,7 +1722,7 @@ void UpdateDashboard()
    vals[DASH_R_DAILY]   = DashMoneySigned(g_dailyPnL);
    vals[DASH_R_POS]     = posTxt;
    vals[DASH_R_TRADES]  = StringFormat("%d/%d", g_tradesToday, g_maxTrades);
-   vals[DASH_R_SPREAD]  = StringFormat("%.0f pts", spread);
+   vals[DASH_R_SPREAD]  = StringFormat("Melebar %.1f pips", SpreadPips());   // live, bukan hardcode (6 pts EURUSD 5 digit = 0.6 pips)
    vals[DASH_R_TOTAL]   = IntegerToString(g_statClosed);
    vals[DASH_R_WINS]    = IntegerToString(g_statWins);
    vals[DASH_R_WINRATE] = (g_statClosed > 0)
@@ -1760,7 +1775,7 @@ void UpdateDashboard()
 
 void DeleteDashboard()
 {
-   // Hapus semua objek dashboard v1.17/v1.16/v1.15/v1.14/v1.13 (prefix ENIGMA_DASH_) ...
+   // Hapus semua objek dashboard v1.18/v1.17/v1.16/v1.15/v1.14/v1.13 (prefix ENIGMA_DASH_) ...
    for(int i = ObjectsTotal(0, 0, -1) - 1; i >= 0; i--)
    {
       string nm = ObjectName(0, i, 0, -1);
@@ -1778,13 +1793,13 @@ string DashboardText()
 {
    double balance = AccountInfoDouble(ACCOUNT_BALANCE);
    double equity  = AccountInfoDouble(ACCOUNT_EQUITY);
-   string biasTxt = (g_bias == 1) ? "BULLISH (LONG)" : (g_bias == -1 ? "BEARISH (SHORT)" : "—");
+   string biasTxt = (g_bias == 1) ? "BULLISH (BUY)" : (g_bias == -1 ? "BEARISH (SELL)" : "—");
    string txt = StringFormat(
-      "EnigmaSMC EA — %s\nSTATE: %s\nMode: %s (%s / %s)\nBias %s: %s\nLONG score: %d/%d  %s\nSHORT score: %d/%d  %s\nBalance: %.0f USC (%.2f USD)  Equity: %.0f USC\nOpen P/L: %.2f USC  Trades today: %d  Daily P/L: %.2f USC\nLast: %s",
+      "EnigmaSMC EA — %s\nState : %s\nMode : %s (%s / %s)\nBias %s : %s\nBUY score : %d/%d  %s\nSELL score : %d/%d  %s\nBalance : %.0f USC (%.2f USD)  Equity : %.0f USC\nSpread : Melebar %.1f pips\nOpen P/L : %.2f USC  Trades today : %d  Daily P/L : %.2f USC\nLast : %s",
       _Symbol, StateText(g_state), ModeLabel(g_mode), TfText(g_tfBias), TfText(g_tfEntry), TfText(g_tfBias), biasTxt,
       g_scoreLong, ScoreMax(), g_scoreTextLong,
       g_scoreShort, ScoreMax(), g_scoreTextShort,
-      balance, balance / 100.0, equity,
+      balance, balance / 100.0, equity, SpreadPips(),
       OpenPositionProfit(), g_tradesToday, g_dailyPnL,
       g_lastEvent);
    return txt;
@@ -1847,7 +1862,7 @@ int OnInit()
    g_state = g_tradingEnabled ? STATE_SCAN : STATE_STOPPED;
    g_lastEvent = g_tradingEnabled ? "EA loaded — trading ENABLED (InpStartEnabled)"
                                   : "EA loaded — send /start in Telegram to enable trading";
-   Print("EnigmaSMC_EA v1.17 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
+   Print("EnigmaSMC_EA v1.18 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
          " (", ModeDesc(g_mode), "). Trading starts ",
          g_tradingEnabled ? "ENABLED." : "STOPPED; use Telegram /start.");
    if(TelegramEnabled())
