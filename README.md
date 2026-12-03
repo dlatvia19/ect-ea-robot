@@ -6,20 +6,29 @@ Smart Money Concept + Volume Profile EA for a **$10 cent account** (balance ≈ 
 
 ## What it does
 
-- **Timeframes:** H1 for bias/structure, M15 for entries. Attach it to any chart — it trades that chart's symbol (`_Symbol`), so it works on EURUSD and XAUUSD. All distances use ATR/points, never hard-coded pip values (gold would break otherwise).
-- **Strategy (confluence score, 7 points):** H1 bias (EMA50) +1, BOS/CHoCH +1, liquidity sweep +1, order-block retest +1, FVG +1, volume confirmation +1, Volume Profile POC/Value Area confluence +1. **Enter only at score ≥ 5/7, in the bias direction.** Long and short are symmetric.
-- **Risk:** target 1% of balance per trade, lot computed from SL distance, min 0.01 / max 0.05 lots on cent. SL = structure beyond the sweep/order block, or 1.5× ATR(14), whichever is wider, capped at 3× ATR. TP = 1.5R minimum. Optional breakeven at +1R. Max 1 open position per symbol, max 3 trades/day, daily loss limit 3% of equity — the EA stops for the day and tells you on Telegram. **No martingale, no grid, no hedging, no averaging down.**
-- **Filters:** max spread, London/New York session hours (GMT, configurable). **Plus adaptive filters (v1.10):** ADX H1 — skip kalau pasar ranging/choppy (ADX < 20); ATR vs rata-ratanya — skip kalau pasar terlalu mati (ATR < 0,6× rata-rata) atau meledak (ATR > 1,8× rata-rata); **veto bias H1** — setup yang melawan bias tidak pernah lolos, berapa pun skornya; **no-chase** — skip kalau harga sudah lari > 0,5 ATR dari close bar sinyal; dan setup harus **re-validasi di bar tertutup terakhir** — sinyal dari bar lama yang sudah tidak valid tidak bisa di-entry. Setiap penolakan entry ditulis alasannya di dashboard ("SKIP: ...") dan di log Experts, jadi lu tahu kenapa EA diam. No news API is used, and the EA evaluates on every tick but only ever uses closed bars for signals.
-- **Telegram:** `/start` enables trading, `/stop` disables new entries (open positions are kept and still managed), `/status` sends a dashboard snapshot, `/close` closes the EA's open position. It messages you on start/stop, setup found, entry, TP hit, SL hit, and daily-limit reached. It only manages its own trades (magic number `20261123`).
-- **Dashboard (top-left of the chart):** STATE — `SCAN` / `ANALISA` / `EKSEKUSI` / `ENTRY` / `TP HIT` / `SL HIT` / `STOPPED` — plus a `PIPELINE: ANALISA > EKSEKUSI > ENTRY > TP` line with the current stage in `[brackets]`, H1 bias, ADX H1, ATR and volatility ratio, the full score breakdown (BOS/sweep/OB/FVG/volume/POC each Y/–), balance/equity in USC and USD, open P/L, trades today, daily P/L, risk, spread, and the last event / skip reason.
+- **Timeframes (per mode, v1.12):** Intraday (default) = H1 bias, M15 entries; Scalping = M15 bias, M5 entries; Swing = H4 bias, H1 entries. Attach it to any chart — it trades that chart's symbol (`_Symbol`), so it works on EURUSD and XAUUSD. All distances use ATR/points, never hard-coded pip values (gold would break otherwise). Mode dipilih manual di website (/ea) dan dikirim ke EA lewat bridge — 1 mode per member, berlaku untuk semua instance EA-nya.
+- **Modes (v1.12) — parameter per mode** (logika SMC + semua guard tetap sama di semua mode):
 
-## Pipeline ANALISA > EKSEKUSI > ENTRY > TP (v1.11)
+  | Mode | Bias + entry | SL | TP | Breakeven | Maks trade/hari |
+  |---|---|---|---|---|---|
+  | Intraday (default = v1.11) | H1 + M15 | 1.5× ATR (cap 3×) | SL × 1.5R | +1R | 3 |
+  | Scalping | M15 + M5 | 0.7× ATR (cap 1.5×) | 1.0× ATR (= SL × 1.43R) | +0.7R | 10 |
+  | Swing | H4 + H1 | 1.0× ATR (cap 3×) | SL × 2.5R | +1R | 2 |
+
+  SL selalu dilebarkan oleh struktur (sweep/order block) bila itu lebih lebar, sampai cap. Mode awal saat EA dipasang diatur input `InpDefaultMode` (default `intraday`); ganti mode dari website kapan saja — EA menerapkannya saat polling berikutnya (maks ~30 detik), membuang setup lama dari timeframe sebelumnya, dan memberitahu lewat Telegram. **Catatan jujur:** brief awal menulis intraday "SL 1×ATR", tapi kode v1.11 memakai SL dasar 1.5×ATR — v1.12 mempertahankan 1.5×ATR untuk intraday supaya perilaku default identik dengan v1.11.
+- **Strategy (confluence score, 7 points):** Bias (EMA50, timeframe mode) +1, BOS/CHoCH +1, liquidity sweep +1, order-block retest +1, FVG +1, volume confirmation +1, Volume Profile POC/Value Area confluence +1. **Enter only at score ≥ 5/7, in the bias direction.** Long and short are symmetric.
+- **Risk:** target 1% of balance per trade, lot computed from SL distance, min 0.01 / max 0.05 lots on cent. SL = structure beyond the sweep/order block, or the mode's SL-ATR multiple (intraday 1.5×, scalping 0.7×, swing 1.0×), whichever is wider, capped at the mode's cap. TP = mode's multiple of risk (intraday 1.5R, scalping 1.0× ATR, swing 2.5R). Optional breakeven at +R of the mode. Max 1 open position per symbol, max trades/day per mode (intraday 3, scalping 10, swing 2), daily loss limit 3% of equity — the EA stops for the day and tells you on Telegram. **No martingale, no grid, no hedging, no averaging down.**
+- **Filters:** max spread, London/New York session hours (GMT, configurable). **Plus adaptive filters (v1.10):** ADX (timeframe bias) — skip kalau pasar ranging/choppy (ADX < 20); ATR vs rata-ratanya — skip kalau pasar terlalu mati (ATR < 0,6× rata-rata) atau meledak (ATR > 1,8× rata-rata); **veto bias** — setup yang melawan bias tidak pernah lolos, berapa pun skornya; **no-chase** — skip kalau harga sudah lari > 0,5 ATR dari close bar sinyal; dan setup harus **re-validasi di bar tertutup terakhir** — sinyal dari bar lama yang sudah tidak valid tidak bisa di-entry. Setiap penolakan entry ditulis alasannya di dashboard ("SKIP: ...") dan di log Experts, jadi lu tahu kenapa EA diam. No news API is used, and the EA evaluates on every tick but only ever uses closed bars for signals.
+- **Telegram:** `/start` enables trading, `/stop` disables new entries (open positions are kept and still managed), `/status` sends a dashboard snapshot, `/close` closes the EA's open position. It messages you on start/stop, setup found, entry, TP hit, SL hit, and daily-limit reached. It only manages its own trades (magic number `20261123`).
+- **Dashboard (top-left of the chart):** STATE — `SCAN` / `ANALISA` / `EKSEKUSI` / `ENTRY` / `TP HIT` / `SL HIT` / `STOPPED` — plus a `PIPELINE: ANALISA > EKSEKUSI > ENTRY > TP` line with the current stage in `[brackets]`, mode + bias (timeframe mode), ADX, ATR and volatility ratio, the full score breakdown (BOS/sweep/OB/FVG/volume/POC each Y/–), balance/equity in USC and USD, open P/L, trades today, daily P/L, risk, spread, and the last event / skip reason.
+
+## Pipeline ANALISA > EKSEKUSI > ENTRY > TP (v1.12)
 
 EA bekerja sebagai pipeline ketat — tidak ada lompat tahap, dan setiap transisi tahap ditulis di log Experts (`PIPELINE: ... -> ...`) plus terlihat di dashboard.
 
-1. **ANALISA** — EA scan struktur dan hitung skor confluence /7 (bias H1, BOS/CHoCH, liquidity sweep, order-block retest, FVG, volume, POC/Value Area). Semua sinyal hanya dari **bar tertutup** — bar yang masih berjalan tidak pernah menghasilkan sinyal. Skor 3–4 = setup sedang terbentuk; skor < 3 = `SCAN`.
-2. **EKSEKUSI** — setup **valid**: skor ≥ 5 **dan** searah bias H1 (veto: melawan bias = gugur, berapa pun skornya) **dan** semua filter adaptif lolos: ADX H1 ≥ 20 (tidak ranging), ATR dalam 0,6×–1,8× rata-ratanya (tidak mati, tidak meledak), setup masih valid di bar tertutup terakhir. Di tahap ini EA menunggu kondisi entry (spread, jam sesi, no-chase, risiko lot). Kalau ada yang belum lolos, EA diam dan menulis alasannya (`SKIP: ...`) — diam itu benar, bukan error.
-3. **ENTRY** — posisi terbuka dengan SL/TP terpasang. SL = struktur di balik sweep/order block atau 1,5× ATR (mana yang lebih lebar, maks 3× ATR); TP = 1,5R. SL pindah ke breakeven saat harga +1R. Maks 1 posisi, maks 3 trade/hari, stop harian kalau rugi 3%.
+1. **ANALISA** — EA scan struktur dan hitung skor confluence /7 (bias timeframe mode, BOS/CHoCH, liquidity sweep, order-block retest, FVG, volume, POC/Value Area). Semua sinyal hanya dari **bar tertutup** — bar yang masih berjalan tidak pernah menghasilkan sinyal. Skor 3–4 = setup sedang terbentuk; skor < 3 = `SCAN`.
+2. **EKSEKUSI** — setup **valid**: skor ≥ 5 **dan** searah bias (veto: melawan bias = gugur, berapa pun skornya) **dan** semua filter adaptif lolos: ADX (timeframe bias) ≥ 20 (tidak ranging), ATR dalam 0,6×–1,8× rata-ratanya (tidak mati, tidak meledak), setup masih valid di bar tertutup terakhir. Di tahap ini EA menunggu kondisi entry (spread, jam sesi, no-chase, risiko lot). Kalau ada yang belum lolos, EA diam dan menulis alasannya (`SKIP: ...`) — diam itu benar, bukan error.
+3. **ENTRY** — posisi terbuka dengan SL/TP terpasang. SL = struktur di balik sweep/order block atau SL-ATR mode (mana yang lebih lebar, maks cap mode); TP = kelipatan risiko mode (lihat tabel Modes di atas). SL pindah ke breakeven saat harga +R mode. Maks 1 posisi, maks trade/hari sesuai mode, stop harian kalau rugi 3%.
 4. **TP** — hasil: `TP HIT` atau `SL HIT` (keduanya ditampilkan 60 detik, lalu EA kembali ke ANALISA). SL kena itu hasil yang normal, bukan kegagalan sistem.
 
 **Jujur:** filter-filter ini membuat EA lebih selektif — lebih sedikit trade, lebih sedikit loss ngawur — tapi **tidak menjanjikan profit dan tidak menghilangkan loss**. Loss pasti terjadi. Yang dicari EA adalah setup dengan expectancy positif selama banyak trade, dan itu **hanya terbukti lewat backtest**, bukan janji. Kalau EA tidak trade seharian, itu bisa jadi karena tidak ada setup yang lolos filter — dan itu perilaku yang benar.
@@ -72,19 +81,18 @@ Before funding, verify: (1) which Exness entity your account is under and its re
 | InpMaxRiskPercent | 20.0 | Max REAL risk % (min-lot floor) — skip trade if above |
 | InpMinLot / InpMaxLot | 0.01 / 0.05 | Lot clamp for cent account |
 | InpMagic | 20261123 | Magic number — EA manages only its own trades |
-| InpMaxTradesPerDay | 3 | Max trades per day |
 | InpDailyLossPct | 3.0 | Daily loss limit % of equity |
-| InpRR | 1.5 | TP distance in multiples of risk |
-| InpUseBreakeven | true | Move SL to entry at +1R |
+| InpUseBreakeven | true | Move SL to entry at +R (per mode: +1R intraday/swing, +0.7R scalping) |
+| InpDefaultMode | "intraday" | Mode saat EA pertama dipasang: "scalping" \| "intraday" \| "swing" |
 | InpMinScore | 5 | Minimum confluence score (of 7) |
-| InpATRPeriod | 14 | ATR period |
-| InpProfileBars | 100 | Volume Profile lookback (M15 bars) |
-| InpEMAPeriod | 50 | H1 bias EMA period |
+| InpATRPeriod | 14 | ATR period (entry TF) |
+| InpProfileBars | 100 | Volume Profile lookback (entry-TF bars) |
+| InpEMAPeriod | 50 | Bias EMA period (bias TF) |
 | InpMaxSpreadPoints | 30 | Max spread in points (0 = no limit) |
 | InpUseSession | true | Trade only in session hours |
 | InpSessionStartGMT / InpSessionEndGMT | 7 / 20 | London + New York hours (GMT) |
-| InpMinADX | 20 | Min ADX H1 untuk entry (0 = filter mati) — skip saat ranging |
-| InpADXPeriod | 14 | ADX period (H1) |
+| InpMinADX | 20 | Min ADX (bias TF) untuk entry (0 = filter mati) — skip saat ranging |
+| InpADXPeriod | 14 | ADX period (bias TF) |
 | InpATRMinRatio | 0.6 | Min ATR / rata-rata ATR — skip kalau pasar mati |
 | InpATRMaxRatio | 1.8 | Max ATR / rata-rata ATR — skip kalau pasar meledak |
 | InpATRSMAPeriod | 50 | Bar untuk rata-rata ATR |
@@ -93,7 +101,7 @@ Before funding, verify: (1) which Exness entity your account is under and its re
 | InpBridgeToken | "" (kosong = bridge mati) | Token bridge PRIBADI member (dibuat di halaman /ea website) |
 | InpHeartbeatSec | 30 | Interval heartbeat ke website (detik) |
 
-## Jembatan Website ↔ EA (v1.11) — kontrol Start/Stop dari website
+## Jembatan Website ↔ EA (v1.12) — kontrol Start/Stop + Mode dari website
 
 MT5 tidak punya API inbound — EA tidak bisa dipanggil dari luar. Karena itu
 jembatan ini bekerja sebaliknya: **EA yang menjangkau keluar** ke website.
@@ -101,7 +109,7 @@ jembatan ini bekerja sebaliknya: **EA yang menjangkau keluar** ke website.
 **Cara kerja:**
 1. **Heartbeat** — EA mengirim statusnya ke website tiap `InpHeartbeatSec`
    (default 30 detik): `POST {InpBridgeUrl}/api/ea/heartbeat` dengan header
-   `X-EA-TOKEN`. Isinya: magic, versi, simbol, running/stopped, tahap pipeline,
+   `X-EA-TOKEN`. Isinya: magic, versi, simbol, **mode aktif**, running/stopped, tahap pipeline,
    **saldo, ekuitas, margin, margin bebas, level margin, floating P/L**,
    trade hari ini, PnL harian, **trade terakhir yang tertutup** (tiket, simbol,
    arah, lot, profit, waktu tutup), posisi terbuka (simbol, arah, lot, entry,
@@ -109,8 +117,11 @@ jembatan ini bekerja sebaliknya: **EA yang menjangkau keluar** ke website.
 2. **Perintah** — EA mengambil perintah lewat polling:
    `GET {InpBridgeUrl}/api/ea/command` (header yang sama). Perintah yang
    tersedia: `start` (aktifkan trading), `stop` (berhenti buka entry baru,
-   posisi terbuka tetap dikelola), `close` (tutup posisi terbuka). Perintah
-   dieksekusi lewat jalur yang sama dengan perintah Telegram (`/start`, `/stop`,
+   posisi terbuka tetap dikelola), `close` (tutup posisi terbuka), dan `mode`
+   (`{"action":"mode","mode":"scalping"|"intraday"|"swing"}` — ganti mode
+   trading; 1 mode per member, berlaku untuk semua instance EA-nya; EA
+   membuang setup lama dari timeframe sebelumnya dan memberitahu lewat
+   Telegram). Perintah dieksekusi lewat jalur yang sama dengan perintah Telegram (`/start`, `/stop`,
    `/close`), jadi perilakunya identik. Satu perintah hanya dieksekusi sekali.
 3. **Website** — status EA tampil live di halaman `/ea` (panel Kontrol EA),
    di divisi EA pada Kantor AI (`/kantor-ai`), dan di `/robot`. Member VIP
@@ -132,8 +143,8 @@ jembatan ini bekerja sebaliknya: **EA yang menjangkau keluar** ke website.
   peringatan "Data terakhir jam X — EA mungkin offline" dan angka-angka
   ditampilkan redup sebagai data terakhir, bukan data live.
 - Keterbatasan: EA hanya melaporkan SATU trade tertutup terakhir per heartbeat.
-  Dengan maks 1 posisi dan maks 3 trade/hari, trade yang terlewat praktis tidak
-  terjadi; bila dua trade tertutup dalam satu interval 30 detik, yang pertama
+  Dengan maks 1 posisi dan maks 3 trade/hari (intraday), trade yang terlewat praktis tidak
+  terjadi; di mode Scalping (maks 10/hari) peluang dua trade tertutup dalam satu interval 30 detik sedikit lebih besar — bila terjadi, yang pertama
   bisa tidak tercatat di riwayat website (PnL hariannya tetap benar karena
   `g_dailyPnL` EA diakumulasi sendiri di `CheckClose`).
 

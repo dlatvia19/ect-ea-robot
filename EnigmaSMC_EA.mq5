@@ -5,14 +5,14 @@
 //|                                                                    |
 //|  PIPELINE (ketat, 4 tahap):                                          |
 //|   ANALISA   — scan struktur + skor confluence /7 (bar tertutup saja) |
-//|   EKSEKUSI  — setup valid (skor >= 5 + searah bias H1 + filter      |
+//|   EKSEKUSI  — setup valid (skor >= 5 + searah bias mode + filter     |
 //|               rezim & volatilitas lolos), menunggu kondisi entry     |
-//|   ENTRY     — posisi terbuka, SL/TP terpasang, breakeven di +1R      |
+//|   ENTRY     — posisi terbuka, SL/TP terpasang, breakeven di +R mode  |
 //|   TP        — hasil: TP kena (atau SL kena — itu juga hasil)          |
-//|  Filter adaptif: ADX H1 (skip saat ranging), ATR vs rata-ratanya    |
-//|  (skip saat pasar mati atau meledak), veto bias H1, no-chase         |
-//|  (skip kalau harga sudah lari > 0.5 ATR dari bar sinyal).            |
-//|  Skor /7: bias H1 (EMA50) + BOS/CHoCH + sweep + OB retest + FVG    |
+//|  Filter adaptif: ADX timeframe bias (skip saat ranging), ATR vs      |
+//|  rata-ratanya (skip saat pasar mati atau meledak), veto bias,         |
+//|  no-chase (skip kalau harga sudah lari > 0.5 ATR dari bar sinyal).   |
+//|  Skor /7: bias (EMA50, timeframe mode) + BOS/CHoCH + sweep + OB     |
 //|  + volume + POC/Value Area. Masuk hanya skor >= 5, searah bias.    |
 //|  JUJUR: EA ini TIDAK menjanjikan profit dan TIDAK bisa               |
 //|  menghilangkan loss. Loss pasti terjadi. Tugas EA hanya mencari      |
@@ -35,9 +35,25 @@
 //|  adalah token bridge PRIBADI member (dibuat di halaman /ea website, |
 //|  hanya hash-nya yang disimpan server). Website tidak bisa            |
 //|  menjalankan MT5; EA harus sudah jalan di VPS/PC member.            |
+//|  MODES (v1.12) — 1 mode per member, dipilih manual di website       |
+//|  (/ea) dan dikirim ke EA lewat perintah bridge {"action":"mode"}.    |
+//|  Mode HANYA mengganti parameter di bawah — logika SMC, skor /7,     |
+//|  dan SEMUA guard (daily loss 3%, max real-risk 20% skip, spread,    |
+//|  sesi, ADX/ATR/no-chase, re-validasi setup) tetap aktif di semua    |
+//|  mode. InpDefaultMode = mode saat EA pertama dipasang.               |
+//|    intraday (default, = perilaku v1.11 persis): bias H1 + entry     |
+//|      M15, SL 1.5xATR (struktur, cap 3xATR), TP = SL x 1.5R,         |
+//|      breakeven +1R, maks 3 trade/hari.                               |
+//|    scalping: bias M15 + entry M5, SL 0.7xATR (cap 1.5xATR),         |
+//|      TP 1.0xATR (= SL x 1.43R), breakeven +0.7R, maks 10/hari.       |
+//|    swing: bias H4 + entry H1, SL 1.0xATR (cap 3xATR),                |
+//|      TP = SL x 2.5R (2.5xATR), breakeven +1R, maks 2 trade/hari.     |
+//|  CATATAN JUJUR: brief awal menulis intraday "SL 1xATR", tapi kode    |
+//|  v1.11 memakai SL dasar 1.5xATR — v1.12 MEMPERTAHANKAN 1.5xATR       |
+//|  untuk intraday supaya perilaku default IDENTIK dengan v1.11.        |
 //+------------------------------------------------------------------+
 #property copyright "EnigmaSMC_EA — paper/demo first, no profit promise"
-#property version   "1.11"
+#property version   "1.12"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -60,23 +76,26 @@ input double InpMaxRiskPercent  = 20.0;        // Max REAL risk % allowed (min-l
 input double InpMinLot          = 0.01;        // Minimum lot
 input double InpMaxLot          = 0.05;        // Maximum lot (cent account cap)
 input ulong  InpMagic           = 20261123;    // Magic number (EA manages only its own trades)
-input int    InpMaxTradesPerDay = 3;           // Max trades per day
 input double InpDailyLossPct    = 3.0;         // Daily loss limit % of equity — stops trading for the day
-input double InpRR              = 1.5;         // Minimum reward:risk for TP
-input bool   InpUseBreakeven    = true;        // Move SL to breakeven at +1R
+input bool   InpUseBreakeven    = true;        // Move SL to breakeven at +g_beR (per mode)
+//--- inputs: mode trading (v1.12 — satu mode per member, dipilih di website)
+//   Parameter RR / maks trade/hari / SL-ATR / breakeven TIDAK lagi input
+//   terpisah — semuanya diatur tabel mode (lihat header). Intraday =
+//   nilai v1.11 persis (RR 1.5, maks 3/hari).
+input string InpDefaultMode     = "intraday";  // Mode saat EA pertama dipasang: "scalping" | "intraday" | "swing"
 //--- inputs: strategy
 input int    InpMinScore        = 5;           // Minimum confluence score to enter (of 7)
-input int    InpATRPeriod       = 14;          // ATR period
-input int    InpProfileBars     = 100;         // Volume Profile lookback (M15 bars)
-input int    InpEMAPeriod       = 50;          // H1 bias EMA period
+input int    InpATRPeriod       = 14;          // ATR period (entry TF)
+input int    InpProfileBars     = 100;         // Volume Profile lookback (entry-TF bars)
+input int    InpEMAPeriod       = 50;          // Bias EMA period (bias TF)
 //--- inputs: filters
 input int    InpMaxSpreadPoints = 30;          // Max spread in points (0 = no limit)
 input bool   InpUseSession      = true;        // Trade only in session hours
 input int    InpSessionStartGMT = 7;           // Session start hour (GMT)
 input int    InpSessionEndGMT   = 20;          // Session end hour (GMT)
 //--- inputs: adaptive filters (ANALISA > EKSEKUSI — jangan entry ngawur)
-input int    InpMinADX          = 20;          // Min ADX H1 untuk entry (0 = filter mati; < 20 = ranging/choppy, skip)
-input int    InpADXPeriod       = 14;          // ADX period (H1)
+input int    InpMinADX          = 20;          // Min ADX (bias TF) untuk entry (0 = filter mati; < 20 = ranging/choppy, skip)
+input int    InpADXPeriod       = 14;          // ADX period (bias TF)
 input double InpATRMinRatio     = 0.6;         // Min ATR / rata-rata ATR (di bawah ini pasar mati, skip)
 input double InpATRMaxRatio     = 1.8;         // Max ATR / rata-rata ATR (di atas ini pasar meledak, skip)
 input int    InpATRSMAPeriod    = 50;          // Bar untuk rata-rata ATR
@@ -132,6 +151,19 @@ int      g_bias = 0;                 // +1 bullish, -1 bearish, 0 none
 double   g_poc = 0.0, g_vah = 0.0, g_val = 0.0;
 datetime g_resultTime = 0;        // when the last TP/SL was recorded (shown for 60s)
 datetime g_lastBridgeBeat = 0;    // last heartbeat sent to the website (bridge)
+//--- mode runtime (v1.12 — dipilih dari website, 1 mode per member)
+//   g_m15[] / g_h1[] NAMANYA dipertahankan dari v1.11 agar diff kecil,
+//   tapi isinya mengikuti mode aktif: g_m15[] = bar timeframe ENTRY
+//   (M5/M15/H1), g_h1[] = bar timeframe BIAS (M15/H1/H4). Jangan baca
+//   nama variabel sebagai timeframe literal.
+string   g_mode = "intraday";     // mode aktif EA ini ("scalping"|"intraday"|"swing")
+ENUM_TIMEFRAMES g_tfBias  = PERIOD_H1;   // timeframe bias (per mode)
+ENUM_TIMEFRAMES g_tfEntry = PERIOD_M15;  // timeframe entry/struktur (per mode)
+double   g_slAtrMult = 1.5;       // SL dasar (x ATR entry-TF)
+double   g_slAtrCap  = 3.0;       // batas SL (x ATR)
+double   g_rrMult    = 1.5;       // TP = SL x RR
+double   g_beR       = 1.0;       // breakeven saat harga mencapai +g_beR x risiko
+int      g_maxTrades = 3;         // max trade/hari (per instance)
 
 //+------------------------------------------------------------------+
 //| Helpers                                                          |
@@ -309,7 +341,133 @@ void HandleCommand(const string cmd)
 }
 
 //+------------------------------------------------------------------+
-//| Bridge website <-> EA (v1.11)                                    |
+//| Mode trading (v1.12)                                             |
+//| Mode HANYA mengganti parameter — logika SMC + semua guard tetap.  |
+//| Intraday = nilai v1.11 persis (nol regresi).                      |
+//+------------------------------------------------------------------+
+string TfText(ENUM_TIMEFRAMES tf)
+{
+   switch(tf)
+   {
+      case PERIOD_M1:  return "M1";
+      case PERIOD_M5:  return "M5";
+      case PERIOD_M15: return "M15";
+      case PERIOD_M30: return "M30";
+      case PERIOD_H1:  return "H1";
+      case PERIOD_H4:  return "H4";
+      case PERIOD_D1:  return "D1";
+   }
+   return "?";
+}
+
+bool IsValidMode(const string mode)
+{
+   return (mode == "scalping" || mode == "intraday" || mode == "swing");
+}
+
+string ModeLabel(const string mode)
+{
+   if(mode == "scalping") return "Scalping";
+   if(mode == "swing")    return "Swing";
+   return "Intraday";
+}
+
+string ModeDesc(const string mode)
+{
+   if(mode == "scalping") return "Bias M15 + entry M5 · SL 0.7xATR / TP 1.0xATR · maks 10 trade/hari";
+   if(mode == "swing")    return "Bias H4 + entry H1 · SL 1.0xATR / TP 2.5xATR · maks 2 trade/hari";
+   return "Bias H1 + entry M15 · SL 1.5xATR / TP 1.5R · maks 3 trade/hari";
+}
+
+// Isi parameter mode ke variabel runtime (tanpa menyentuh indikator).
+// Mode tidak valid → intraday (default aman).
+void SetModeParams(const string mode)
+{
+   if(mode == "scalping")
+   {
+      g_tfBias = PERIOD_M15; g_tfEntry = PERIOD_M5;
+      g_slAtrMult = 0.7; g_slAtrCap = 1.5; g_rrMult = 1.43; g_beR = 0.7; g_maxTrades = 10;
+   }
+   else if(mode == "swing")
+   {
+      g_tfBias = PERIOD_H4; g_tfEntry = PERIOD_H1;
+      g_slAtrMult = 1.0; g_slAtrCap = 3.0; g_rrMult = 2.5; g_beR = 1.0; g_maxTrades = 2;
+   }
+   else // "intraday" — nilai v1.11 persis
+   {
+      g_tfBias = PERIOD_H1; g_tfEntry = PERIOD_M15;
+      g_slAtrMult = 1.5; g_slAtrCap = 3.0; g_rrMult = 1.5; g_beR = 1.0; g_maxTrades = 3;
+   }
+}
+
+// Buat ulang handle indikator di timeframe mode aktif. Handle lama
+// dilepas dulu bila ada. Dipakai OnInit dan saat mode berganti.
+bool RecreateIndicators()
+{
+   if(hATR != INVALID_HANDLE) IndicatorRelease(hATR);
+   if(hEMA != INVALID_HANDLE) IndicatorRelease(hEMA);
+   if(hADX != INVALID_HANDLE) IndicatorRelease(hADX);
+   hATR = iATR(_Symbol, g_tfEntry, InpATRPeriod);
+   hEMA = iMA(_Symbol, g_tfBias, InpEMAPeriod, 0, MODE_EMA, PRICE_CLOSE);
+   hADX = iADX(_Symbol, g_tfBias, InpADXPeriod);
+   if(hATR == INVALID_HANDLE || hEMA == INVALID_HANDLE || hADX == INVALID_HANDLE)
+   {
+      Print("Failed to create indicators for mode ", g_mode);
+      return false;
+   }
+   return true;
+}
+
+// Ganti mode saat EA sudah jalan (perintah bridge dari website).
+// Setup lama dari timeframe sebelumnya dibuang supaya tidak ke-entry
+// dari sinyal yang sudah tidak valid di timeframe baru.
+void ApplyMode(const string mode)
+{
+   if(!IsValidMode(mode))
+   {
+      Print("Mode tidak dikenal (diabaikan): ", mode);
+      return;
+   }
+   if(mode == g_mode)
+   {
+      Print("Mode sudah ", ModeLabel(mode), " — tidak ada perubahan.");
+      return;
+   }
+   string oldMode = g_mode;
+   g_mode = mode;
+   SetModeParams(g_mode);
+   if(!RecreateIndicators())
+   {
+      // Indikator gagal dibuat — kembali ke mode lama supaya EA tidak
+      // jalan dengan handle rusak.
+      g_mode = oldMode;
+      SetModeParams(g_mode);
+      RecreateIndicators();
+      Print("Ganti mode GAGAL — kembali ke ", ModeLabel(g_mode));
+      return;
+   }
+   g_signalDir = 0; g_signalBarTime = 0; g_signalScore = 0;
+   g_lastEvent = "Mode diubah ke " + ModeLabel(g_mode) + " (dari website)";
+   Print(g_lastEvent, " — ", ModeDesc(g_mode));
+   SendTelegram("EnigmaSMC EA: MODE diubah ke " + ModeLabel(g_mode) +
+                "\nSymbol: " + _Symbol +
+                "\n" + ModeDesc(g_mode) +
+                "\nGuard tetap aktif: daily loss 3%, max risk 20%.");
+}
+
+// Perintah mode dari bridge website (GET /api/ea/command).
+void ApplyModeCommand(const string mode)
+{
+   if(!IsValidMode(mode))
+   {
+      Print("Bridge command mode tidak valid (diabaikan): ", mode);
+      return;
+   }
+   ApplyMode(mode);
+}
+
+//+------------------------------------------------------------------+
+//| Bridge website <-> EA (v1.12)                                    |
 //| MT5 EA tidak punya API inbound — EA yang menjangkau keluar:       |
 //| heartbeat POST ke website tiap InpHeartbeatSec, lalu polling      |
 //| GET perintah Start/Stop/Close. Perintah dieksekusi lewat          |
@@ -370,7 +528,7 @@ void SendHeartbeat()
          DoubleToString(lcLot, 2), DoubleToString(lcProfit, 2), (long)lcTime);
    }
    string json = StringFormat(
-      "{\"magic\":%I64u,\"version\":\"1.11\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\","
+      "{\"magic\":%I64u,\"version\":\"1.12\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
       "\"balance\":%s,\"equity\":%s,\"margin\":%s,\"freeMargin\":%s,\"marginLevel\":%s,\"floatingPnL\":%s,"
       "\"tradesToday\":%d,\"dailyPnL\":%s,\"lastClosedPnL\":%s,"
       "\"lastEvent\":\"%s\",\"reportedAt\":\"%s\",\"position\":%s,\"lastClosed\":%s}",
@@ -378,6 +536,7 @@ void SendHeartbeat()
       _Symbol,
       g_tradingEnabled ? "true" : "false",
       StateText(g_state),
+      g_mode,
       DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2),
       DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2),
       DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN), 2),
@@ -420,6 +579,13 @@ void PollBridgeCommand()
    }
    string body = CharArrayToString(result);
    string action = JsonTextAfter(body, "\"action\":\"");
+   if(action == "mode")
+   {
+      string mode = JsonTextAfter(body, "\"mode\":\"");
+      Print("Bridge command: mode -> ", mode, " (dari website)");
+      ApplyModeCommand(mode);
+      return;
+   }
    if(action == "start" || action == "stop" || action == "close")
    {
       Print("Bridge command: ", action, " (dari website)");
@@ -432,15 +598,16 @@ void PollBridgeCommand()
 //+------------------------------------------------------------------+
 bool RefreshData()
 {
-   g_m15Count = CopyRates(_Symbol, PERIOD_M15, 0, 130, g_m15);
-   g_h1Count  = CopyRates(_Symbol, PERIOD_H1,  0, 80,  g_h1);
+   // Timeframe mengikuti mode aktif: g_m15[] = bar ENTRY, g_h1[] = bar BIAS.
+   g_m15Count = CopyRates(_Symbol, g_tfEntry, 0, 130, g_m15);
+   g_h1Count  = CopyRates(_Symbol, g_tfBias,  0, 80,  g_h1);
    if(g_m15Count < 60 || g_h1Count < 55) return false;
    double atrBuf[];
    if(CopyBuffer(hATR, 0, 1, 1, atrBuf) != 1) return false;  // last closed bar
    g_atr = atrBuf[0];
    if(g_atr <= 0) return false;
    double adxBuf[];
-   if(CopyBuffer(hADX, 0, 1, 1, adxBuf) != 1) return false;  // last closed H1 bar
+   if(CopyBuffer(hADX, 0, 1, 1, adxBuf) != 1) return false;  // last closed bias-TF bar
    g_adx = adxBuf[0];
    // ATR average over closed bars (volatility filter)
    double atrHist[];
@@ -459,17 +626,17 @@ bool RefreshData()
 
 double LastClosedH1Close()
 {
-   return g_h1[1].close;   // index 0 = current (incomplete) bar
+   return g_h1[1].close;   // index 0 = current (incomplete) bar, timeframe BIAS
 }
 
 double H1EMA()
 {
    double buf[];
    if(CopyBuffer(hEMA, 0, 1, 1, buf) != 1) return 0.0;
-   return buf[0];
+   return buf[0];   // EMA bias-TF (mode: H1 intraday / M15 scalping / H4 swing)
 }
 
-// Most recent swing high/low over closed M15 bars (fractal, 2 bars each side)
+// Most recent swing high/low over closed entry-TF bars (fractal, 2 bars each side)
 double LastSwingHigh(int &outIdx)
 {
    outIdx = -1;
@@ -500,7 +667,7 @@ double LastSwingLow(int &outIdx)
    return 0.0;
 }
 
-// Volume Profile: POC + Value Area (70%) over last InpProfileBars M15 bars
+// Volume Profile: POC + Value Area (70%) over last InpProfileBars entry-TF bars
 bool CalcVolumeProfile(double &poc, double &vah, double &val)
 {
    int count = (int)MathMin((double)InpProfileBars, (double)(g_m15Count - 1));
@@ -570,7 +737,7 @@ void ComputeScores()
    double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
    double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
 
-   // --- BOS / CHoCH: a closed M15 bar breaks the last swing
+   // --- BOS / CHoCH: a closed entry-TF bar breaks the last swing
    bool bosLong = false, bosShort = false;
    if(swingH > 0)
       for(int i = 1; i <= 3; i++) if(g_m15[i].close > swingH) bosLong = true;
@@ -716,7 +883,7 @@ bool SessionOK()
 //| Adaptive filters (ANALISA > EKSEKUSI) — closed bars only          |
 //+------------------------------------------------------------------+
 // Bias-aligned setup with score >= minimum. This is the trend-
-// alignment VETO: a setup against the H1 bias can never qualify,
+// alignment VETO: a setup against the bias-TF bias can never qualify,
 // no matter how high its score is.
 bool QualSetup(int &dir, int &score)
 {
@@ -726,7 +893,7 @@ bool QualSetup(int &dir, int &score)
    return (dir != 0);
 }
 
-// Re-validate the setup on every new closed M15 bar. The setup is
+// Re-validate the setup on every new closed entry-TF bar. The setup is
 // only "live" while it still qualifies on the LATEST closed bar —
 // a signal from an old bar that the market has since invalidated
 // can never be entered.
@@ -741,7 +908,7 @@ void TrackSetup()
    }
 }
 
-// Regime filter: skip when H1 ADX is below the threshold — the market
+// Regime filter: skip when bias-TF ADX is below the threshold — the market
 // is ranging/choppy and SMC setups fail most often there.
 bool RegimeOK()
 {
@@ -871,7 +1038,7 @@ bool LastClosedTrade(ulong &ticket, string &sym, int &dir, double &lot, double &
 void TryEntry()
 {
    if(!g_tradingEnabled || g_dailyLimitHit) return;
-   if(g_tradesToday >= InpMaxTradesPerDay) return;
+   if(g_tradesToday >= g_maxTrades) return;   // maks trade/hari mode aktif (per instance)
    ulong t;
    if(HasOwnPosition(t)) return;   // max 1 open position per symbol (checked first:
                                    // no SKIP reason while a position is open)
@@ -894,7 +1061,7 @@ void TryEntry()
    // market regime is wrong. Each block says WHY on the dashboard.
    if(!RegimeOK())
    {
-      SetBlockReason(StringFormat("SKIP: ranging — ADX H1 %.1f < min %d", g_adx, InpMinADX));
+      SetBlockReason(StringFormat("SKIP: ranging — ADX %s %.1f < min %d", TfText(g_tfBias), g_adx, InpMinADX));
       return;
    }
    if(!VolatilityOK())
@@ -923,16 +1090,17 @@ void TryEntry()
    double point = _Point;
    int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
 
-   // SL: structure beyond the sweep/OB, or 1.5x ATR — whichever is wider, capped at 3x ATR
+   // SL: structure beyond the sweep/OB, or g_slAtrMult x ATR — whichever
+   // is wider, capped at g_slAtrCap x ATR (semua dari tabel mode aktif).
    int idxH = -1, idxL = -1;
    double swingH = LastSwingHigh(idxH);
    double swingL = LastSwingLow(idxL);
-   double slDist = 1.5 * g_atr;
+   double slDist = g_slAtrMult * g_atr;
    if(dir == 1 && swingL > 0)
       slDist = MathMax(slDist, (bid - swingL) + 2 * point);
    if(dir == -1 && swingH > 0)
       slDist = MathMax(slDist, (swingH - ask) + 2 * point);
-   slDist = MathMin(slDist, 3.0 * g_atr);
+   slDist = MathMin(slDist, g_slAtrCap * g_atr);
    if(slDist <= 0) return;
 
    double actualRiskPct = 0.0;
@@ -950,13 +1118,13 @@ void TryEntry()
    {
       entry = ask;
       sl = NormalizeDouble(entry - slDist, digits);
-      tp = NormalizeDouble(entry + slDist * InpRR, digits);
+      tp = NormalizeDouble(entry + slDist * g_rrMult, digits);
    }
    else
    {
       entry = bid;
       sl = NormalizeDouble(entry + slDist, digits);
-      tp = NormalizeDouble(entry - slDist * InpRR, digits);
+      tp = NormalizeDouble(entry - slDist * g_rrMult, digits);
    }
 
    trade.SetExpertMagicNumber(InpMagic);
@@ -978,13 +1146,13 @@ void TryEntry()
                               dirTxt, lot, entry, sl, tp, score);
    Print(g_lastEvent);
    SendTelegram(StringFormat(
-      "EnigmaSMC EA: ENTRY %s %s\nLot: %.2f (real risk %.1f%%)\nEntry: %.5f\nSL: %.5f\nTP: %.5f (%.1fR)\nScore: %d/7\n%s",
-      dirTxt, _Symbol, lot, actualRiskPct, entry, sl, tp, InpRR, score,
+      "EnigmaSMC EA: ENTRY %s %s\nLot: %.2f (real risk %.1f%%)\nEntry: %.5f\nSL: %.5f\nTP: %.5f (%.2fR)\nScore: %d/7\n%s",
+      dirTxt, _Symbol, lot, actualRiskPct, entry, sl, tp, g_rrMult, score,
       (dir == 1 ? g_scoreTextLong : g_scoreTextShort)));
 }
 
 //+------------------------------------------------------------------+
-//| Manage open position: breakeven at +1R                            |
+//| Manage open position: breakeven at +g_beR (per mode)              |
 //+------------------------------------------------------------------+
 void ManagePosition()
 {
@@ -1000,22 +1168,23 @@ void ManagePosition()
    double riskDist = MathAbs(entry - sl);
    if(riskDist <= 0) return;
    int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
-   if(type == POSITION_TYPE_BUY && bid >= entry + riskDist)
+   double beTrigger = riskDist * g_beR;   // jarak harga dari entry untuk breakeven
+   if(type == POSITION_TYPE_BUY && bid >= entry + beTrigger)
    {
       if(sl < entry)
       {
          trade.SetExpertMagicNumber(InpMagic);
          trade.PositionModify(t, NormalizeDouble(entry, digits), tp);
-         g_lastEvent = "Breakeven moved SL to entry (BUY +1R)";
+         g_lastEvent = StringFormat("Breakeven moved SL to entry (BUY +%.1fR)", g_beR);
       }
    }
-   if(type == POSITION_TYPE_SELL && ask <= entry - riskDist)
+   if(type == POSITION_TYPE_SELL && ask <= entry - beTrigger)
    {
       if(sl > entry || sl == 0)
       {
          trade.SetExpertMagicNumber(InpMagic);
          trade.PositionModify(t, NormalizeDouble(entry, digits), tp);
-         g_lastEvent = "Breakeven moved SL to entry (SELL +1R)";
+         g_lastEvent = StringFormat("Breakeven moved SL to entry (SELL +%.1fR)", g_beR);
       }
    }
 }
@@ -1103,8 +1272,8 @@ string DashboardText()
    double equity  = AccountInfoDouble(ACCOUNT_EQUITY);
    string biasTxt = (g_bias == 1) ? "BULLISH (LONG)" : (g_bias == -1 ? "BEARISH (SHORT)" : "—");
    string txt = StringFormat(
-      "EnigmaSMC EA — %s\nSTATE: %s\nBias H1: %s\nLONG score: %d/7  %s\nSHORT score: %d/7  %s\nBalance: %.0f USC (%.2f USD)  Equity: %.0f USC\nOpen P/L: %.2f USC  Trades today: %d  Daily P/L: %.2f USC\nLast: %s",
-      _Symbol, StateText(g_state), biasTxt,
+      "EnigmaSMC EA — %s\nSTATE: %s\nMode: %s (%s / %s)\nBias %s: %s\nLONG score: %d/7  %s\nSHORT score: %d/7  %s\nBalance: %.0f USC (%.2f USD)  Equity: %.0f USC\nOpen P/L: %.2f USC  Trades today: %d  Daily P/L: %.2f USC\nLast: %s",
+      _Symbol, StateText(g_state), ModeLabel(g_mode), TfText(g_tfBias), TfText(g_tfEntry), TfText(g_tfBias), biasTxt,
       g_scoreLong, g_scoreTextLong,
       g_scoreShort, g_scoreTextShort,
       balance, balance / 100.0, equity,
@@ -1116,13 +1285,14 @@ string DashboardText()
 void UpdateDashboard()
 {
    CreateDashboard();
-   SetLabel("ENIGMA_L0", "ENIGMA SMC EA  —  " + _Symbol + "  M15 / H1");
+   SetLabel("ENIGMA_L0", "ENIGMA SMC EA  —  " + _Symbol + "  ·  " + ModeLabel(g_mode) + "  " +
+            TfText(g_tfEntry) + " / " + TfText(g_tfBias));
    SetLabel("ENIGMA_L1", "STATE: " + StateText(g_state));
    ObjectSetInteger(0, "ENIGMA_L1", OBJPROP_COLOR, StateColor(g_state));
    string biasTxt = (g_bias == 1) ? "BULLISH (LONG)" : (g_bias == -1 ? "BEARISH (SHORT)" : "—");
-   SetLabel("ENIGMA_L2", "Bias H1: " + biasTxt +
-            StringFormat("   ATR(14): %.5f   ADX H1: %.1f   Vol: %.2fx",
-                         g_atr, g_adx, g_atrRatio));
+   SetLabel("ENIGMA_L2", "Bias " + TfText(g_tfBias) + ": " + biasTxt +
+            StringFormat("   ATR(14): %.5f   ADX %s: %.1f   Vol: %.2fx",
+                         g_atr, TfText(g_tfBias), g_adx, g_atrRatio));
    SetLabel("ENIGMA_L3", StringFormat("LONG  %d/7   %s", g_scoreLong, g_scoreTextLong));
    SetLabel("ENIGMA_L4", StringFormat("SHORT %d/7   %s", g_scoreShort, g_scoreTextShort));
    double balance = AccountInfoDouble(ACCOUNT_BALANCE);
@@ -1141,7 +1311,7 @@ void UpdateDashboard()
    double spread = (SymbolInfoDouble(_Symbol, SYMBOL_ASK) -
                     SymbolInfoDouble(_Symbol, SYMBOL_BID)) / _Point;
    SetLabel("ENIGMA_L7", StringFormat("Trades today: %d/%d   Daily P/L: %.2f USC   Spread: %.0f pts",
-                                       g_tradesToday, InpMaxTradesPerDay, g_dailyPnL, spread));
+                                       g_tradesToday, g_maxTrades, g_dailyPnL, spread));
    SetLabel("ENIGMA_L8", StringFormat("Risk/trade: %.1f%% target  |  Magic: %d  |  %s",
                                        InpRiskPercent, (int)InpMagic,
                                        g_tradingEnabled ? "TRADING ON" : "TRADING OFF"));
@@ -1198,10 +1368,10 @@ void DailyCheck()
 int OnInit()
 {
    trade.SetExpertMagicNumber(InpMagic);
-   hATR = iATR(_Symbol, PERIOD_M15, InpATRPeriod);
-   hEMA = iMA(_Symbol, PERIOD_H1, InpEMAPeriod, 0, MODE_EMA, PRICE_CLOSE);
-   hADX = iADX(_Symbol, PERIOD_H1, InpADXPeriod);
-   if(hATR == INVALID_HANDLE || hEMA == INVALID_HANDLE || hADX == INVALID_HANDLE)
+   // Mode awal dari input (tidak valid → intraday, default aman).
+   g_mode = IsValidMode(InpDefaultMode) ? InpDefaultMode : "intraday";
+   SetModeParams(g_mode);
+   if(!RecreateIndicators())
    {
       Print("Failed to create indicators");
       return INIT_FAILED;
@@ -1216,10 +1386,12 @@ int OnInit()
    g_state = g_tradingEnabled ? STATE_SCAN : STATE_STOPPED;
    g_lastEvent = g_tradingEnabled ? "EA loaded — trading ENABLED (InpStartEnabled)"
                                   : "EA loaded — send /start in Telegram to enable trading";
-   Print("EnigmaSMC_EA loaded on ", _Symbol, ". Trading starts ",
+   Print("EnigmaSMC_EA v1.12 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
+         " (", ModeDesc(g_mode), "). Trading starts ",
          g_tradingEnabled ? "ENABLED." : "STOPPED; use Telegram /start.");
    if(TelegramEnabled())
       SendTelegram("EnigmaSMC EA loaded on " + _Symbol +
+                   "\nMode: " + ModeLabel(g_mode) + " (" + ModeDesc(g_mode) + ")" +
                    (g_tradingEnabled ? "\nState: SCAN — trading enabled."
                                      : "\nState: STOPPED. Send /start to enable trading, /status for the dashboard."));
    else
