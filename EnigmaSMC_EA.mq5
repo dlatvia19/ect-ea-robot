@@ -1,24 +1,27 @@
 //+------------------------------------------------------------------+
 //|                                              EnigmaSMC_EA.mq5    |
-//|  Smart Money Concept + Volume Profile EA for MT5                   |
+//|  EnigmaSMC EA v1.14 — SUPER (SMC + Supply & Demand)               |
+//|  Smart Money Concept + Supply & Demand + Volume Profile EA (MT5)  |
 //|  Cent account $10 (= 1,000 USC). Telegram controlled.             |
 //|                                                                    |
 //|  PIPELINE (ketat, 4 tahap):                                          |
-//|   ANALISA   — scan struktur + skor confluence /7 (bar tertutup saja) |
-//|   EKSEKUSI  — setup valid (skor >= 5 + searah bias mode + filter     |
+//|   ANALISA   — scan struktur + skor confluence /8 (bar tertutup saja) |
+//|   EKSEKUSI  — setup valid (skor >= 6 + searah bias mode + filter     |
 //|               rezim & volatilitas lolos), menunggu kondisi entry     |
 //|   ENTRY     — posisi terbuka, SL/TP terpasang, breakeven di +R mode  |
 //|   TP        — hasil: TP kena (atau SL kena — itu juga hasil)          |
 //|  Filter adaptif: ADX timeframe bias (skip saat ranging), ATR vs      |
 //|  rata-ratanya (skip saat pasar mati atau meledak), veto bias,         |
 //|  no-chase (skip kalau harga sudah lari > 0.5 ATR dari bar sinyal).   |
-//|  Skor /7: bias (EMA50, timeframe mode) + BOS/CHoCH + sweep + OB     |
-//|  + volume + POC/Value Area. Masuk hanya skor >= 5, searah bias.    |
+//|  Skor /8: bias (EMA50, timeframe mode) + BOS/CHoCH + sweep + OB     |
+//|  + volume + POC/Value Area + S&D zona segar. Masuk hanya skor >= 6,  |
+//|  searah bias (bila S&D dimatikan, skor /7 dan ambang 5 = v1.12).    |
 //|  JUJUR: EA ini TIDAK menjanjikan profit dan TIDAK bisa               |
-//|  menghilangkan loss. Loss pasti terjadi. Tugas EA hanya mencari      |
-//|  setup dengan expectancy positif selama BANYAK trade — itu pun       |
-//|  baru terbukti lewat backtest, bukan janji. Jangan pakai uang        |
-//|  yang tidak siap hilang.
+//|  menghilangkan loss. Loss pasti terjadi. EA ini juga TIDAK          |
+//|  menjamin profit HARIAN — tidak ada EA yang bisa. Tugas EA hanya    |
+//|  mencari setup dengan expectancy positif selama BANYAK trade —       |
+//|  itu pun baru terbukti lewat backtest, bukan janji. Jangan pakai    |
+//|  uang yang tidak siap hilang.
 //|   - Risk 1% per trade (lot computed from SL distance), NO          |
 //|     martingale / grid / hedging / averaging down                   |
 //|  HONEST LIMIT: on a $10 cent account the 0.01 minimum lot means   |
@@ -51,9 +54,31 @@
 //|  CATATAN JUJUR: brief awal menulis intraday "SL 1xATR", tapi kode    |
 //|  v1.11 memakai SL dasar 1.5xATR — v1.12 MEMPERTAHANKAN 1.5xATR       |
 //|  untuk intraday supaya perilaku default IDENTIK dengan v1.11.        |
+//|  SUPPLY & DEMAND (v1.13) — zona segar +1 skor, veto zona lawan:      |
+//|   Zona demand = rally-base-rally, zona supply = drop-base-drop,      |
+//|   dihitung dari BAR TERTUTUP saja (no repaint). Base = 3 bar         |
+//|   rapat (range <= InpZoneBaseATR x ATR entry-TF); bar rally          |
+//|   menembus base dan harga menjauh >= InpMinZoneStrength x ATR.       |
+//|   Zona SEGAR = harga belum pernah kembali ke zona sejak terbentuk    |
+//|   (belum dites / unmitigated). +1 skor bila entry di dalam zona      |
+//|   segar searah — skor jadi /8, ambang efektif 6/8 (75%, setara      |
+//|   ketatnya dengan 5/7 dulu; bila S&D dimatikan skor kembali /7      |
+//|   dan ambang 5, sama persis seperti v1.12 — nol regresi). VETO:      |
+//|   setup GUGUR bila ada zona segar LAWAN di antara entry dan TP       |
+//|   (long ke supply segar, short ke demand segar) — harga harus        |
+//|   menembus zona itu dulu sebelum TP. Order Block yang sudah ada      |
+//|   TIDAK diduplikasi: OB adalah bentuk S&D versi SMC; S&D di sini    |
+//|   menambah zona fresh + veto, bukan OB kedua.                        |
+//|  DASHBOARD v1.14 — panel TW-style, logika trading TIDAK berubah:     |
+//|   Panel slate terang C'30,41,59' + border C'100,116,139' (kelihatan   |
+//|   di chart hitam), strip section biru gaya TW, badge ON/OFF, grid    |
+//|   2 kolom, statistik sesi nyata (total trade/win/win rate), posisi   |
+//|   panel diatur InpDashX / InpDashY. v1.14 = v1.13 trading logic      |
+//|   unchanged — hasil backtest IDENTIK dengan v1.13, jadi perbandingan |
+//|   v1.12-vs-v1.13 tetap berlaku (tes v1.14 di periode yang sama).     |
 //+------------------------------------------------------------------+
 #property copyright "EnigmaSMC_EA — paper/demo first, no profit promise"
-#property version   "1.12"
+#property version   "1.14"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -84,10 +109,19 @@ input bool   InpUseBreakeven    = true;        // Move SL to breakeven at +g_beR
 //   nilai v1.11 persis (RR 1.5, maks 3/hari).
 input string InpDefaultMode     = "intraday";  // Mode saat EA pertama dipasang: "scalping" | "intraday" | "swing"
 //--- inputs: strategy
-input int    InpMinScore        = 5;           // Minimum confluence score to enter (of 7)
+input int    InpMinScore        = 5;           // Minimum confluence score to enter (of 7; +1 bila S&D aktif → ambang efektif 6/8)
 input int    InpATRPeriod       = 14;          // ATR period (entry TF)
 input int    InpProfileBars     = 100;         // Volume Profile lookback (entry-TF bars)
 input int    InpEMAPeriod       = 50;          // Bias EMA period (bias TF)
+//--- inputs: supply & demand (v1.13 — zona segar +1 skor, veto zona lawan)
+//   ON default (user minta S&D di strategi). Matikan (false) = perilaku
+//   v1.12 persis (skor /7, ambang 5). Zona dihitung dari bar tertutup
+//   saja (no repaint); Order Block yang sudah ada TIDAK diduplikasi.
+input bool   InpUseSupplyDemand = true;        // Supply & Demand ON/OFF
+input double InpZoneBaseATR     = 0.6;         // Maks range base 3 bar (x ATR entry-TF) — base harus kecil/rapat
+input double InpMinZoneStrength = 1.0;         // Min gerakan menjauh dari zona (x ATR) — zona harus kuat
+input int    InpZoneLookback    = 60;          // Bar ke belakang untuk mencari zona (bar tertutup)
+input double InpZoneTolATR      = 0.2;         // Toleransi harga di dalam zona (x ATR) untuk +1 skor
 //--- inputs: filters
 input int    InpMaxSpreadPoints = 30;          // Max spread in points (0 = no limit)
 input bool   InpUseSession      = true;        // Trade only in session hours
@@ -100,6 +134,9 @@ input double InpATRMinRatio     = 0.6;         // Min ATR / rata-rata ATR (di ba
 input double InpATRMaxRatio     = 1.8;         // Max ATR / rata-rata ATR (di atas ini pasar meledak, skip)
 input int    InpATRSMAPeriod    = 50;          // Bar untuk rata-rata ATR
 input double InpMaxChaseATR     = 0.5;         // Max jarak entry dari close bar sinyal, dalam ATR (0 = no-chase mati)
+//--- inputs: dashboard (posisi panel di chart, kiri atas)
+input int    InpDashX           = 6;           // Posisi panel X (pixel dari kiri chart)
+input int    InpDashY           = 6;           // Posisi panel Y (pixel dari atas chart)
 
 //--- dashboard states
 enum EnigmaState
@@ -132,10 +169,13 @@ double   g_openTP = 0.0;
 int      g_openDir = 0;              // +1 long, -1 short
 int      g_tradesToday = 0;
 double   g_dailyPnL = 0.0;           // in account currency (USC on cent)
+int      g_statClosed = 0;           // closed trades SESI ini (nyata, dari CheckClose)
+int      g_statWins = 0;             // of which TP hit (nyata)
 int      g_currentDay = -1;
 bool     g_dailyLimitHit = false;
 double   g_dayStartEquity = 0.0;
 string   g_lastEvent = "EA loaded — send /start in Telegram";
+string   g_dashSnapshot = "";   // cache nilai dashboard terakhir (update hanya bila berubah)
 int      g_scoreLong = 0;
 int      g_scoreShort = 0;
 string   g_scoreTextLong = "";
@@ -164,6 +204,20 @@ double   g_slAtrCap  = 3.0;       // batas SL (x ATR)
 double   g_rrMult    = 1.5;       // TP = SL x RR
 double   g_beR       = 1.0;       // breakeven saat harga mencapai +g_beR x risiko
 int      g_maxTrades = 3;         // max trade/hari (per instance)
+//--- supply & demand runtime (v1.13 — zona segar, bar tertutup saja)
+//   Zona disimpan per sisi (demand/supply), terurut dari yang terbaru.
+//   Scan ulang HANYA saat bar tertutup baru muncul (zona tidak berubah
+//   di dalam satu bar) — murah di Strategy Tester "every tick".
+#define MAX_SD_ZONES 8
+double   g_sdDemHigh[MAX_SD_ZONES];   // zona demand segar (rally-base-rally)
+double   g_sdDemLow[MAX_SD_ZONES];
+double   g_sdDemStr[MAX_SD_ZONES];    // kekuatan zona (gerakan menjauh, x ATR)
+int      g_sdDemCount = 0;
+double   g_sdSupHigh[MAX_SD_ZONES];   // zona supply segar (drop-base-drop)
+double   g_sdSupLow[MAX_SD_ZONES];
+double   g_sdSupStr[MAX_SD_ZONES];
+int      g_sdSupCount = 0;
+datetime g_sdScanBarTime = 0;         // waktu bar tertutup terakhir saat scan zona
 
 //+------------------------------------------------------------------+
 //| Helpers                                                          |
@@ -320,7 +374,7 @@ void HandleCommand(const string cmd)
       Print(g_lastEvent);
       SendTelegram("EnigmaSMC EA: STARTED\nSymbol: " + _Symbol +
                    "\nTrading enabled. Looking for setups (score >= " +
-                   IntegerToString(InpMinScore) + "/7).");
+                   IntegerToString(ScoreNeed()) + "/" + IntegerToString(ScoreMax()) + ").");
    }
    else if(cmd == "/stop")
    {
@@ -528,7 +582,7 @@ void SendHeartbeat()
          DoubleToString(lcLot, 2), DoubleToString(lcProfit, 2), (long)lcTime);
    }
    string json = StringFormat(
-      "{\"magic\":%I64u,\"version\":\"1.12\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
+      "{\"magic\":%I64u,\"version\":\"1.14\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
       "\"balance\":%s,\"equity\":%s,\"margin\":%s,\"freeMargin\":%s,\"marginLevel\":%s,\"floatingPnL\":%s,"
       "\"tradesToday\":%d,\"dailyPnL\":%s,\"lastClosedPnL\":%s,"
       "\"lastEvent\":\"%s\",\"reportedAt\":\"%s\",\"position\":%s,\"lastClosed\":%s}",
@@ -824,15 +878,188 @@ void ComputeScores()
    if(pocLong)  g_scoreLong++;
    if(pocShort) g_scoreShort++;
 
-   g_scoreTextLong = StringFormat("Bias:%s BOS:%s Sweep:%s OB:%s FVG:%s Vol:%s POC:%s",
+   // --- Supply & Demand (v1.13): +1 bila entry di dalam zona segar searah.
+   // Zona di-scan ulang hanya saat bar tertutup baru muncul (murah di
+   // Strategy Tester "every tick" — zona tidak berubah di dalam satu bar).
+   bool sdLong = false, sdShort = false;
+   if(InpUseSupplyDemand)
+   {
+      if(g_m15[1].time != g_sdScanBarTime)
+      {
+         ScanSupplyDemandZones();
+         g_sdScanBarTime = g_m15[1].time;
+      }
+      sdLong  = AtFreshZone(1, ask);
+      sdShort = AtFreshZone(-1, bid);
+   }
+   if(sdLong)  g_scoreLong++;
+   if(sdShort) g_scoreShort++;
+
+   g_scoreTextLong = StringFormat("Bias:%s BOS:%s Sweep:%s OB:%s FVG:%s Vol:%s POC:%s SD:%s",
       (g_bias == 1 ? "Y" : "-"), (bosLong ? "Y" : "-"), (sweepLong ? "Y" : "-"),
       (obLong ? "Y" : "-"), (fvgLong ? "Y" : "-"),
-      (volOk && g_bias == 1 ? "Y" : "-"), (pocLong ? "Y" : "-"));
-   g_scoreTextShort = StringFormat("Bias:%s BOS:%s Sweep:%s OB:%s FVG:%s Vol:%s POC:%s",
+      (volOk && g_bias == 1 ? "Y" : "-"), (pocLong ? "Y" : "-"), (sdLong ? "Y" : "-"));
+   g_scoreTextShort = StringFormat("Bias:%s BOS:%s Sweep:%s OB:%s FVG:%s Vol:%s POC:%s SD:%s",
       (g_bias == -1 ? "Y" : "-"), (bosShort ? "Y" : "-"), (sweepShort ? "Y" : "-"),
       (obShort ? "Y" : "-"), (fvgShort ? "Y" : "-"),
-      (volOk && g_bias == -1 ? "Y" : "-"), (pocShort ? "Y" : "-"));
+      (volOk && g_bias == -1 ? "Y" : "-"), (pocShort ? "Y" : "-"), (sdShort ? "Y" : "-"));
 }
+
+//+------------------------------------------------------------------+
+//| Supply & Demand — zona segar (v1.13)                              |
+//| Definisi zona (bar tertutup saja, no repaint):                     |
+//|  - Base = 3 bar berurutan yang rapat (range gabungan <=            |
+//|    InpZoneBaseATR x ATR entry-TF).                                 |
+//|  - Rally = bar berikutnya menembus base (demand: close bullish    |
+//|    di atas baseHigh; supply: close bearish di bawah baseLow).     |
+//|  - Kekuatan = gerakan harga menjauh dari zona setelah rally        |
+//|    (>= InpMinZoneStrength x ATR, kalau tidak zona diabaikan).      |
+//|  - SEGAR = sejak terbentuk, tidak ada bar tertutup yang kembali    |
+//|    ke zona (bar [1] dikecualikan — bar itu bisa jadi bar retest    |
+//|    saat entry; bar pembentukan sendiri juga dikecualikan).         |
+//|  - Zona yang tumpang tindih dengan zona yang sudah disimpan        |
+//|    dilewati (satu area harga = satu zona). Zona disimpan dari      |
+//|    yang terbaru; maks MAX_SD_ZONES per sisi.                       |
+//| Order Block yang sudah ada TIDAK diduplikasi: OB adalah bentuk     |
+//| S&D versi SMC; fungsi ini menambah zona fresh + veto, bukan OB     |
+//| kedua.                                                              |
+//+------------------------------------------------------------------+
+bool ZonesOverlap(double lo1, double hi1, double lo2, double hi2)
+{
+   return !(hi1 < lo2 || lo1 > hi2);
+}
+
+void ScanSupplyDemandZones()
+{
+   g_sdDemCount = 0;
+   g_sdSupCount = 0;
+   if(g_atr <= 0) return;
+   int maxR = (int)MathMin((double)InpZoneLookback, (double)(g_m15Count - 5));
+   if(maxR < 1) return;
+   double baseMax = InpZoneBaseATR * g_atr;
+   double minDep  = InpMinZoneStrength * g_atr;
+   for(int r = 1; r <= maxR; r++)
+   {
+      // Base = 3 bar tertutup sebelum bar rally (lebih tua = indeks lebih besar)
+      double bHi = MathMax(g_m15[r+1].high, MathMax(g_m15[r+2].high, g_m15[r+3].high));
+      double bLo = MathMin(g_m15[r+1].low,  MathMin(g_m15[r+2].low,  g_m15[r+3].low));
+      double bRange = bHi - bLo;
+      if(bRange <= 0 || bRange > baseMax) continue;
+
+      // --- Demand (rally-base-rally): bar rally bullish, close di atas base
+      if(g_m15[r].close > g_m15[r].open && g_m15[r].close > bHi)
+      {
+         double depHi = g_m15[r].high;
+         for(int i = 1; i < r; i++) depHi = MathMax(depHi, g_m15[i].high);
+         double dep = depHi - bHi;
+         if(dep >= minDep)
+         {
+            bool fresh = true;
+            for(int i = 2; i < r; i++)
+            {
+               if(g_m15[i].low <= bHi) { fresh = false; break; }
+            }
+            if(fresh && g_sdDemCount < MAX_SD_ZONES)
+            {
+               bool dup = false;
+               for(int k = 0; k < g_sdDemCount; k++)
+                  if(ZonesOverlap(bLo, bHi, g_sdDemLow[k], g_sdDemHigh[k])) { dup = true; break; }
+               if(!dup)
+               {
+                  g_sdDemHigh[g_sdDemCount] = bHi;
+                  g_sdDemLow[g_sdDemCount]  = bLo;
+                  g_sdDemStr[g_sdDemCount]  = dep / g_atr;
+                  g_sdDemCount++;
+               }
+            }
+         }
+      }
+
+      // --- Supply (drop-base-drop): bar rally bearish, close di bawah base
+      if(g_m15[r].close < g_m15[r].open && g_m15[r].close < bLo)
+      {
+         double depLo = g_m15[r].low;
+         for(int i = 1; i < r; i++) depLo = MathMin(depLo, g_m15[i].low);
+         double dep = bLo - depLo;
+         if(dep >= minDep)
+         {
+            bool fresh = true;
+            for(int i = 2; i < r; i++)
+            {
+               if(g_m15[i].high >= bLo) { fresh = false; break; }
+            }
+            if(fresh && g_sdSupCount < MAX_SD_ZONES)
+            {
+               bool dup = false;
+               for(int k = 0; k < g_sdSupCount; k++)
+                  if(ZonesOverlap(bLo, bHi, g_sdSupLow[k], g_sdSupHigh[k])) { dup = true; break; }
+               if(!dup)
+               {
+                  g_sdSupHigh[g_sdSupCount] = bHi;
+                  g_sdSupLow[g_sdSupCount]  = bLo;
+                  g_sdSupStr[g_sdSupCount]  = dep / g_atr;
+                  g_sdSupCount++;
+               }
+            }
+         }
+      }
+   }
+}
+
+// Entry (harga live) sedang di dalam zona segar searah? Toleransi
+// InpZoneTolATR x ATR di luar batas zona.
+bool AtFreshZone(int dir, double price)
+{
+   double tol = InpZoneTolATR * g_atr;
+   if(dir == 1)
+   {
+      for(int i = 0; i < g_sdDemCount; i++)
+         if(price >= g_sdDemLow[i] - tol && price <= g_sdDemHigh[i] + tol) return true;
+   }
+   else if(dir == -1)
+   {
+      for(int i = 0; i < g_sdSupCount; i++)
+         if(price >= g_sdSupLow[i] - tol && price <= g_sdSupHigh[i] + tol) return true;
+   }
+   return false;
+}
+
+// Veto zona lawan: ada zona segar LAWAN yang dimulai di antara entry
+// dan TP — harga harus menembus zona itu dulu sebelum TP tercapai.
+// true = setup GUGUR. blockPrice = batas zona yang menghadang.
+bool OpposingZoneBlocks(int dir, double entry, double tp, double &blockPrice)
+{
+   blockPrice = 0.0;
+   if(dir == 1)   // long: supply segar di atas entry, di bawah TP
+   {
+      for(int i = 0; i < g_sdSupCount; i++)
+      {
+         if(g_sdSupLow[i] > entry && g_sdSupLow[i] < tp)
+         {
+            blockPrice = g_sdSupLow[i];
+            return true;
+         }
+      }
+   }
+   else if(dir == -1)   // short: demand segar di bawah entry, di atas TP
+   {
+      for(int i = 0; i < g_sdDemCount; i++)
+      {
+         if(g_sdDemHigh[i] < entry && g_sdDemHigh[i] > tp)
+         {
+            blockPrice = g_sdDemHigh[i];
+            return true;
+         }
+      }
+   }
+   return false;
+}
+
+// Denominator skor + ambang efektif. S&D menambah 1 poin MAKS dan 1
+// poin AMBANG, jadi ketetatan setara (6/8 = 75% vs 5/7 = 71% dulu).
+// Bila S&D dimatikan: kembali /7 dan ambang InpMinScore (= v1.12).
+int ScoreMax()  { return InpUseSupplyDemand ? 8 : 7; }
+int ScoreNeed() { return InpMinScore + (InpUseSupplyDemand ? 1 : 0); }
 
 //+------------------------------------------------------------------+
 //| Risk / lot sizing                                                |
@@ -888,8 +1115,9 @@ bool SessionOK()
 bool QualSetup(int &dir, int &score)
 {
    dir = 0; score = 0;
-   if(g_bias == 1 && g_scoreLong >= InpMinScore)  { dir = 1;  score = g_scoreLong; }
-   if(g_bias == -1 && g_scoreShort >= InpMinScore){ dir = -1; score = g_scoreShort; }
+   int need = ScoreNeed();   // 6/8 bila S&D aktif (default), 5/7 bila S&D mati (= v1.12)
+   if(g_bias == 1 && g_scoreLong >= need)  { dir = 1;  score = g_scoreLong; }
+   if(g_bias == -1 && g_scoreShort >= need){ dir = -1; score = g_scoreShort; }
    return (dir != 0);
 }
 
@@ -1127,6 +1355,19 @@ void TryEntry()
       tp = NormalizeDouble(entry - slDist * g_rrMult, digits);
    }
 
+   // Veto zona lawan (v1.13): zona segar lawan di antara entry dan TP —
+   // harga harus menembus zona itu dulu sebelum TP. Setup gugur.
+   if(InpUseSupplyDemand)
+   {
+      double blockPrice = 0.0;
+      if(OpposingZoneBlocks(dir, entry, tp, blockPrice))
+      {
+         SetBlockReason(StringFormat("SKIP: zona %s segar di %.5f menghadang TP %.5f — S&D veto",
+                                     (dir == 1 ? "supply" : "demand"), blockPrice, tp));
+         return;
+      }
+   }
+
    trade.SetExpertMagicNumber(InpMagic);
    trade.SetDeviationInPoints(10);
    bool ok = (dir == 1) ? trade.Buy(lot, _Symbol, entry, sl, tp, "EnigmaSMC")
@@ -1142,12 +1383,12 @@ void TryEntry()
    g_tradesToday++;
    g_state = STATE_ENTRY;
    string dirTxt = (dir == 1) ? "BUY" : "SELL";
-   g_lastEvent = StringFormat("ENTRY %s %.2f lots @ %.5f  SL %.5f  TP %.5f  score %d/7",
-                              dirTxt, lot, entry, sl, tp, score);
+   g_lastEvent = StringFormat("ENTRY %s %.2f lots @ %.5f  SL %.5f  TP %.5f  score %d/%d",
+                              dirTxt, lot, entry, sl, tp, score, ScoreMax());
    Print(g_lastEvent);
    SendTelegram(StringFormat(
-      "EnigmaSMC EA: ENTRY %s %s\nLot: %.2f (real risk %.1f%%)\nEntry: %.5f\nSL: %.5f\nTP: %.5f (%.2fR)\nScore: %d/7\n%s",
-      dirTxt, _Symbol, lot, actualRiskPct, entry, sl, tp, g_rrMult, score,
+      "EnigmaSMC EA: ENTRY %s %s\nLot: %.2f (real risk %.1f%%)\nEntry: %.5f\nSL: %.5f\nTP: %.5f (%.2fR)\nScore: %d/%d\n%s",
+      dirTxt, _Symbol, lot, actualRiskPct, entry, sl, tp, g_rrMult, score, ScoreMax(),
       (dir == 1 ? g_scoreTextLong : g_scoreTextShort)));
 }
 
@@ -1205,6 +1446,8 @@ void CheckClose()
       // Deal profit is the reliable tie-breaker
       if(pnl > 0) tpHit = true;
       if(pnl < 0) tpHit = false;
+      g_statClosed++;                    // statistik sesi (nyata — deal yang benar-benar tutup)
+      if(tpHit) g_statWins++;
       g_state = tpHit ? STATE_TP : STATE_SL;
       g_resultTime = TimeCurrent();
       g_lastEvent = StringFormat("CLOSED: %s  P/L %.2f USC", tpHit ? "TP HIT" : "SL HIT", pnl);
@@ -1218,105 +1461,237 @@ void CheckClose()
 }
 
 //+------------------------------------------------------------------+
-//| Dashboard (on-chart labels)                                      |
+//| Dashboard v1.14 — panel TW-style (slate terang, strip section)   |
+//| Panel OBJ_RECTANGLE_LABEL slate C'30,41,59' (jelas lebih terang   |
+//| dari chart hitam) + border C'100,116,139'. Strip section biru     |
+//| (gaya TW SNIPER HUNTER V2) + badge TRADING ON/OFF + grid 2 kolom |
+//| (label kiri | nilai kanan). Posisi panel diatur input InpDashX /  |
+//| InpDashY. Objek dibuat sekali di OnInit; nilai ditulis ulang      |
+//| HANYA bila ada yang berubah (snapshot string); semua objek        |
+//| dihapus di OnDeinit lewat prefix "ENIGMA_DASH_". CreateDashboard  |
+//| selalu hapus dulu semua objek lama — jadi geometri v1.13 tidak    |
+//| pernah tertinggal menempel.                                       |
 //+------------------------------------------------------------------+
-void Label(const string name, const int x, const int y, const int size, const color clr)
+#define DASH_PREFIX    "ENIGMA_DASH_"
+#define DASH_BG        "ENIGMA_DASH_BG"
+#define DASH_BADGE     "ENIGMA_DASH_BADGE"
+#define DASH_BADGE_TXT "ENIGMA_DASH_BADGE_TXT"
+#define DASH_HEADER    "ENIGMA_DASH_HEADER"
+#define DASH_SUB       "ENIGMA_DASH_SUB"
+#define DASH_EVT_TXT1  "ENIGMA_DASH_EVT1"
+#define DASH_EVT_TXT2  "ENIGMA_DASH_EVT2"
+#define DASH_PIPE      "ENIGMA_DASH_PIPE"
+
+//--- geometri panel (offset dari InpDashX / InpDashY, kiri atas)
+#define DASH_W         320
+#define DASH_H         570
+#define DASH_LBL_X     14
+#define DASH_VAL_X     150
+#define DASH_ROW_H     21
+#define DASH_HDR_Y     10
+#define DASH_SUB_Y     30
+#define DASH_BADGE_Y   50
+#define DASH_BADGE_W   130
+#define DASH_BADGE_H   22
+#define DASH_STRIP_X   10
+#define DASH_STRIP_W   300
+#define DASH_STRIP_H   20
+//--- posisi strip (offset Y) — STATUS / ACCOUNT / TRADING / STATS / EVENT
+#define DASH_S_STATUS  80
+#define DASH_S_ACCOUNT 170
+#define DASH_S_TRADING 302
+#define DASH_S_STATS   392
+#define DASH_S_EVENT   482
+//--- baris pertama tiap section (offset Y)
+#define DASH_RB_STATUS  104
+#define DASH_RB_ACCOUNT 194
+#define DASH_RB_TRADING 326
+#define DASH_RB_STATS   416
+#define DASH_EVT_Y1    506
+#define DASH_EVT_Y2    527
+#define DASH_PIPE_Y    550
+
+//--- baris grid (urutan tampil, global 0..13)
+#define DASH_R_STATE    0
+#define DASH_R_BIAS     1
+#define DASH_R_SCORE    2
+#define DASH_R_BALANCE  3
+#define DASH_R_EQUITY   4
+#define DASH_R_MARGIN   5
+#define DASH_R_FLOAT    6
+#define DASH_R_DAILY    7
+#define DASH_R_POS      8
+#define DASH_R_TRADES   9
+#define DASH_R_SPREAD   10
+#define DASH_R_TOTAL    11
+#define DASH_R_WINS     12
+#define DASH_R_WINRATE  13
+#define DASH_ROWS       14
+
+//--- warna panel (TW-style: slate terang, strip biru, aksen hijau/merah)
+#define DASH_C_BG        C'30,41,59'    // slate-800 — jelas lebih terang dari chart hitam
+#define DASH_C_BORDER    C'100,116,139' // slate-400
+#define DASH_C_STRIP     C'37,99,235'   // biru TW
+#define DASH_C_GOLD      C'255,200,60'
+#define DASH_C_LBL       C'148,163,184' // slate-400 (label)
+#define DASH_C_GREEN     C'34,197,94'
+#define DASH_C_RED       C'239,68,68'
+#define DASH_C_BADGE_ON  C'22,163,74'
+#define DASH_C_BADGE_OFF C'220,38,38'
+
+int DashRowY(const int row)
+{
+   if(row < 3)  return InpDashY + DASH_RB_STATUS  + row * DASH_ROW_H;        // STATUS
+   if(row < 8)  return InpDashY + DASH_RB_ACCOUNT + (row - 3) * DASH_ROW_H;  // ACCOUNT
+   if(row < 11) return InpDashY + DASH_RB_TRADING + (row - 8) * DASH_ROW_H;  // TRADING
+   return InpDashY + DASH_RB_STATS + (row - 11) * DASH_ROW_H;                // STATISTICS
+}
+
+int DashStripY(const int s)   // 0 STATUS, 1 ACCOUNT, 2 TRADING, 3 STATISTICS, 4 LAST EVENT
+{
+   if(s == 0) return InpDashY + DASH_S_STATUS;
+   if(s == 1) return InpDashY + DASH_S_ACCOUNT;
+   if(s == 2) return InpDashY + DASH_S_TRADING;
+   if(s == 3) return InpDashY + DASH_S_STATS;
+   return InpDashY + DASH_S_EVENT;
+}
+
+void DashLabel(const string name, const int x, const int y, const int size, const color clr)
 {
    if(ObjectFind(0, name) < 0)
    {
       ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0);
-      ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
-      ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
-      ObjectSetInteger(0, name, OBJPROP_FONTSIZE, size);
       ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
       ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, name, OBJPROP_BACK, false);
    }
+   // Posisi SELALU ditulis (bukan hanya saat create) — geometri lama
+   // (mis. v1.13) tidak boleh tertinggal bila objek sudah ada.
+   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, name, OBJPROP_FONTSIZE, size);
    ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
 }
 
-void SetLabel(const string name, const string text)
+void DashRect(const string name, const int x, const int y, const int w, const int h, const color bg)
+{
+   if(ObjectFind(0, name) < 0)
+   {
+      ObjectCreate(0, name, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, name, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+      ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, name, OBJPROP_BACK, false);
+   }
+   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, name, OBJPROP_XSIZE, w);
+   ObjectSetInteger(0, name, OBJPROP_YSIZE, h);
+   ObjectSetInteger(0, name, OBJPROP_BGCOLOR, bg);
+   ObjectSetInteger(0, name, OBJPROP_COLOR, DASH_C_BORDER);
+}
+
+void DashSet(const string name, const string text)
 {
    ObjectSetString(0, name, OBJPROP_TEXT, text);
 }
 
-void CreateDashboard()
+string DashRowName(const string kind, const int row)
 {
-   if(ObjectFind(0, "ENIGMA_BG") < 0)
-   {
-      ObjectCreate(0, "ENIGMA_BG", OBJ_RECTANGLE_LABEL, 0, 0, 0);
-      ObjectSetInteger(0, "ENIGMA_BG", OBJPROP_XDISTANCE, 5);
-      ObjectSetInteger(0, "ENIGMA_BG", OBJPROP_YDISTANCE, 5);
-      ObjectSetInteger(0, "ENIGMA_BG", OBJPROP_XSIZE, 430);
-      ObjectSetInteger(0, "ENIGMA_BG", OBJPROP_YSIZE, 258);
-      ObjectSetInteger(0, "ENIGMA_BG", OBJPROP_BGCOLOR, C'20,20,28');
-      ObjectSetInteger(0, "ENIGMA_BG", OBJPROP_BORDER_TYPE, BORDER_FLAT);
-      ObjectSetInteger(0, "ENIGMA_BG", OBJPROP_COLOR, clrGray);
-      ObjectSetInteger(0, "ENIGMA_BG", OBJPROP_SELECTABLE, false);
-   }
-   Label("ENIGMA_L0", 15, 10, 11, clrWhite);
-   Label("ENIGMA_L1", 15, 32, 20, clrGray);
-   Label("ENIGMA_L2", 15, 60, 10, clrWhite);
-   Label("ENIGMA_L3", 15, 80, 10, clrWhite);
-   Label("ENIGMA_L4", 15, 100, 10, clrWhite);
-   Label("ENIGMA_L5", 15, 120, 10, clrWhite);
-   Label("ENIGMA_L6", 15, 140, 10, clrWhite);
-   Label("ENIGMA_L7", 15, 160, 10, clrWhite);
-   Label("ENIGMA_L8", 15, 180, 10, clrWhite);
-   Label("ENIGMA_L9", 15, 200, 9, clrGray);
-   Label("ENIGMA_L10", 15, 218, 10, clrWhite);   // pipeline: ANALISA > EKSEKUSI > ENTRY > TP
+   return DASH_PREFIX + kind + "_" + IntegerToString(row);
 }
 
-string DashboardText()
+string DashMoneySigned(const double v)
 {
-   double balance = AccountInfoDouble(ACCOUNT_BALANCE);
-   double equity  = AccountInfoDouble(ACCOUNT_EQUITY);
-   string biasTxt = (g_bias == 1) ? "BULLISH (LONG)" : (g_bias == -1 ? "BEARISH (SHORT)" : "—");
-   string txt = StringFormat(
-      "EnigmaSMC EA — %s\nSTATE: %s\nMode: %s (%s / %s)\nBias %s: %s\nLONG score: %d/7  %s\nSHORT score: %d/7  %s\nBalance: %.0f USC (%.2f USD)  Equity: %.0f USC\nOpen P/L: %.2f USC  Trades today: %d  Daily P/L: %.2f USC\nLast: %s",
-      _Symbol, StateText(g_state), ModeLabel(g_mode), TfText(g_tfBias), TfText(g_tfEntry), TfText(g_tfBias), biasTxt,
-      g_scoreLong, g_scoreTextLong,
-      g_scoreShort, g_scoreTextShort,
-      balance, balance / 100.0, equity,
-      OpenPositionProfit(), g_tradesToday, g_dailyPnL,
-      g_lastEvent);
-   return txt;
+   return StringFormat("%s%.2f USC", v >= 0 ? "+" : "", v);
+}
+
+void DashStrip(const int s, const string text)
+{
+   string rect = DASH_PREFIX + "STRIP_" + IntegerToString(s);
+   string lbl  = DASH_PREFIX + "STRIP_TXT_" + IntegerToString(s);
+   int y = DashStripY(s);
+   DashRect(rect, InpDashX + DASH_STRIP_X, y, DASH_STRIP_W, DASH_STRIP_H, DASH_C_STRIP);
+   DashLabel(lbl, InpDashX + DASH_STRIP_X + 10, y + 3, 10, clrWhite);
+   DashSet(lbl, text);
+}
+
+void CreateDashboard()
+{
+   // Hapus DULU semua objek dashboard lama (v1.13 + v1.12) — geometri
+   // lama tidak boleh tertinggal: posisi ditulis ulang dari nol.
+   DeleteDashboard();
+
+   DashRect(DASH_BG, InpDashX, InpDashY, DASH_W, DASH_H, DASH_C_BG);
+   DashLabel(DASH_HEADER, InpDashX + DASH_LBL_X, InpDashY + DASH_HDR_Y, 11, DASH_C_GOLD);
+   DashLabel(DASH_SUB, InpDashX + DASH_LBL_X, InpDashY + DASH_SUB_Y, 10, clrWhite);
+   DashRect(DASH_BADGE, InpDashX + DASH_LBL_X, InpDashY + DASH_BADGE_Y, DASH_BADGE_W, DASH_BADGE_H, DASH_C_BADGE_OFF);
+   DashLabel(DASH_BADGE_TXT, InpDashX + DASH_LBL_X, InpDashY + DASH_BADGE_Y + 3, 10, clrWhite);
+
+   DashStrip(0, "STATUS");
+   DashStrip(1, "ACCOUNT");
+   DashStrip(2, "TRADING");
+   DashStrip(3, "STATISTICS (SESSION)");
+   DashStrip(4, "LAST EVENT");
+
+   string labels[DASH_ROWS] = {"State", "Bias", "Score",
+                               "Balance", "Equity", "Free Margin", "Floating P/L", "Daily P/L",
+                               "Position", "Trades Today", "Spread",
+                               "Total Trades", "Wins", "Win Rate"};
+   for(int r = 0; r < DASH_ROWS; r++)
+   {
+      int y = DashRowY(r);
+      DashLabel(DashRowName("LBL", r), InpDashX + DASH_LBL_X, y, 10, DASH_C_LBL);
+      DashLabel(DashRowName("VAL", r), InpDashX + DASH_VAL_X, y, 10, clrWhite);
+      DashSet(DashRowName("LBL", r), labels[r]);
+   }
+   DashLabel(DASH_EVT_TXT1, InpDashX + DASH_LBL_X, InpDashY + DASH_EVT_Y1, 10, clrWhite);
+   DashLabel(DASH_EVT_TXT2, InpDashX + DASH_LBL_X, InpDashY + DASH_EVT_Y2, 10, clrWhite);
+   DashLabel(DASH_PIPE, InpDashX + DASH_LBL_X, InpDashY + DASH_PIPE_Y, 10, DASH_C_LBL);
+   DashSet(DASH_HEADER, "ENIGMA SMC EA v1.14 — SUPER");
+   g_dashSnapshot = "";   // paksa gambar ulang penuh di UpdateDashboard() berikutnya
 }
 
 void UpdateDashboard()
 {
-   CreateDashboard();
-   SetLabel("ENIGMA_L0", "ENIGMA SMC EA  —  " + _Symbol + "  ·  " + ModeLabel(g_mode) + "  " +
-            TfText(g_tfEntry) + " / " + TfText(g_tfBias));
-   SetLabel("ENIGMA_L1", "STATE: " + StateText(g_state));
-   ObjectSetInteger(0, "ENIGMA_L1", OBJPROP_COLOR, StateColor(g_state));
+   if(ObjectFind(0, DASH_BG) < 0)
+      CreateDashboard();
+
+   //--- kumpulkan nilai — SEMUA dari state EA / akun, tidak ada yang dibuat-buat
+   double balance    = AccountInfoDouble(ACCOUNT_BALANCE);
+   double equity     = AccountInfoDouble(ACCOUNT_EQUITY);
+   double freeMargin = AccountInfoDouble(ACCOUNT_MARGIN_FREE);
+   double floating   = OpenPositionProfit();
    string biasTxt = (g_bias == 1) ? "BULLISH (LONG)" : (g_bias == -1 ? "BEARISH (SHORT)" : "—");
-   SetLabel("ENIGMA_L2", "Bias " + TfText(g_tfBias) + ": " + biasTxt +
-            StringFormat("   ATR(14): %.5f   ADX %s: %.1f   Vol: %.2fx",
-                         g_atr, TfText(g_tfBias), g_adx, g_atrRatio));
-   SetLabel("ENIGMA_L3", StringFormat("LONG  %d/7   %s", g_scoreLong, g_scoreTextLong));
-   SetLabel("ENIGMA_L4", StringFormat("SHORT %d/7   %s", g_scoreShort, g_scoreTextShort));
-   double balance = AccountInfoDouble(ACCOUNT_BALANCE);
-   double equity  = AccountInfoDouble(ACCOUNT_EQUITY);
-   SetLabel("ENIGMA_L5", StringFormat("Balance: %.0f USC (%.2f USD)   Equity: %.0f USC",
-                                       balance, balance / 100.0, equity));
+   string posTxt = "—";
    ulong t;
-   string posTxt = "No open position";
    if(HasOwnPosition(t))
-   {
-      posTxt = StringFormat("OPEN %s @ %.5f  SL %.5f  TP %.5f  P/L %.2f USC",
-         (g_openDir == 1 ? "BUY" : "SELL"), g_openEntry, g_openSL, g_openTP,
-         OpenPositionProfit());
-   }
-   SetLabel("ENIGMA_L6", posTxt);
+      posTxt = StringFormat("%s @ %.5f", (g_openDir == 1 ? "BUY" : "SELL"), g_openEntry);
    double spread = (SymbolInfoDouble(_Symbol, SYMBOL_ASK) -
                     SymbolInfoDouble(_Symbol, SYMBOL_BID)) / _Point;
-   SetLabel("ENIGMA_L7", StringFormat("Trades today: %d/%d   Daily P/L: %.2f USC   Spread: %.0f pts",
-                                       g_tradesToday, g_maxTrades, g_dailyPnL, spread));
-   SetLabel("ENIGMA_L8", StringFormat("Risk/trade: %.1f%% target  |  Magic: %d  |  %s",
-                                       InpRiskPercent, (int)InpMagic,
-                                       g_tradingEnabled ? "TRADING ON" : "TRADING OFF"));
-   SetLabel("ENIGMA_L9", g_lastEvent);
-   // Pipeline line: current stage in [brackets]
+   string evt = StringSubstr(g_lastEvent, 0, 80);   // 2 baris x 40 karakter
+   string evt1 = StringSubstr(evt, 0, 40);
+   string evt2 = StringSubstr(evt, 40, 40);
+
+   string vals[DASH_ROWS];
+   vals[DASH_R_STATE]   = StateText(g_state);
+   vals[DASH_R_BIAS]    = biasTxt;
+   vals[DASH_R_SCORE]   = StringFormat("LONG %d/%d · SHORT %d/%d", g_scoreLong, ScoreMax(), g_scoreShort, ScoreMax());
+   vals[DASH_R_BALANCE] = StringFormat("%.0f USC (%.2f USD)", balance, balance / 100.0);
+   vals[DASH_R_EQUITY]  = StringFormat("%.0f USC", equity);
+   vals[DASH_R_MARGIN]  = StringFormat("%.0f USC", freeMargin);
+   vals[DASH_R_FLOAT]   = DashMoneySigned(floating);
+   vals[DASH_R_DAILY]   = DashMoneySigned(g_dailyPnL);
+   vals[DASH_R_POS]     = posTxt;
+   vals[DASH_R_TRADES]  = StringFormat("%d/%d", g_tradesToday, g_maxTrades);
+   vals[DASH_R_SPREAD]  = StringFormat("%.0f pts", spread);
+   vals[DASH_R_TOTAL]   = IntegerToString(g_statClosed);
+   vals[DASH_R_WINS]    = IntegerToString(g_statWins);
+   vals[DASH_R_WINRATE] = (g_statClosed > 0)
+                          ? StringFormat("%.1f%%", 100.0 * g_statWins / g_statClosed)
+                          : "—";
+
+   // Pipeline: tahap aktif dalam [brackets]
    string pipe = "ANALISA > EKSEKUSI > ENTRY > TP";
    string cur = "";
    if(g_state == STATE_ANALISA)  cur = "ANALISA";
@@ -1324,9 +1699,72 @@ void UpdateDashboard()
    else if(g_state == STATE_ENTRY)    cur = "ENTRY";
    else if(g_state == STATE_TP)       cur = "TP";
    if(cur != "") StringReplace(pipe, cur, "[" + cur + "]");
-   SetLabel("ENIGMA_L10", "PIPELINE: " + pipe +
-            ((g_state == STATE_SL) ? "  (SL — kembali ke ANALISA)" : ""));
+   if(g_state == STATE_SL) pipe = "SL — kembali ke ANALISA";
+
+   string badge = g_tradingEnabled ? "TRADING ON" : "TRADING OFF";
+   string sub = StringFormat("%s · %s (%s/%s)", _Symbol, ModeLabel(g_mode), TfText(g_tfBias), TfText(g_tfEntry));
+   //--- snapshot: bila tidak ada yang berubah, jangan sentuh objek sama sekali
+   string snap = badge + "|" + sub + "|";
+   for(int r = 0; r < DASH_ROWS; r++)
+      snap += vals[r] + "|";
+   snap += evt1 + "|" + evt2 + "|" + pipe;
+   if(snap == g_dashSnapshot)
+      return;
+   g_dashSnapshot = snap;
+
+   //--- tulis ke objek (hanya saat ada perubahan)
+   for(int r = 0; r < DASH_ROWS; r++)
+      DashSet(DashRowName("VAL", r), vals[r]);
+   ObjectSetInteger(0, DashRowName("VAL", DASH_R_STATE), OBJPROP_COLOR, StateColor(g_state));
+   ObjectSetInteger(0, DashRowName("VAL", DASH_R_FLOAT), OBJPROP_COLOR, floating >= 0 ? DASH_C_GREEN : DASH_C_RED);
+   ObjectSetInteger(0, DashRowName("VAL", DASH_R_DAILY), OBJPROP_COLOR, g_dailyPnL >= 0 ? DASH_C_GREEN : DASH_C_RED);
+   if(g_statClosed > 0)
+   {
+      double wr = 100.0 * g_statWins / g_statClosed;
+      ObjectSetInteger(0, DashRowName("VAL", DASH_R_WINRATE), OBJPROP_COLOR, wr >= 50.0 ? DASH_C_GREEN : DASH_C_RED);
+   }
+   else
+      ObjectSetInteger(0, DashRowName("VAL", DASH_R_WINRATE), OBJPROP_COLOR, clrWhite);
+   ObjectSetInteger(0, DASH_BADGE, OBJPROP_BGCOLOR, g_tradingEnabled ? DASH_C_BADGE_ON : DASH_C_BADGE_OFF);
+   DashSet(DASH_BADGE_TXT, badge);
+   ObjectSetInteger(0, DASH_BADGE_TXT, OBJPROP_XDISTANCE, InpDashX + DASH_LBL_X + (DASH_BADGE_W - StringLen(badge) * 7) / 2);
+   DashSet(DASH_SUB, sub);
+   DashSet(DASH_EVT_TXT1, evt1);
+   DashSet(DASH_EVT_TXT2, evt2);
+   DashSet(DASH_PIPE, pipe);
    ChartRedraw();
+}
+
+void DeleteDashboard()
+{
+   // Hapus semua objek dashboard v1.14/v1.13 (prefix ENIGMA_DASH_) ...
+   for(int i = ObjectsTotal(0, 0, -1) - 1; i >= 0; i--)
+   {
+      string nm = ObjectName(0, i, 0, -1);
+      if(StringFind(nm, DASH_PREFIX) == 0)
+         ObjectDelete(0, nm);
+   }
+   // ... plus sisa dashboard lama v1.12 bila masih ada.
+   ObjectDelete(0, "ENIGMA_BG");
+   for(int i = 0; i <= 10; i++)
+      ObjectDelete(0, "ENIGMA_L" + IntegerToString(i));
+}
+
+// Teks status untuk Telegram /status — BUKAN objek chart, jangan dihapus.
+string DashboardText()
+{
+   double balance = AccountInfoDouble(ACCOUNT_BALANCE);
+   double equity  = AccountInfoDouble(ACCOUNT_EQUITY);
+   string biasTxt = (g_bias == 1) ? "BULLISH (LONG)" : (g_bias == -1 ? "BEARISH (SHORT)" : "—");
+   string txt = StringFormat(
+      "EnigmaSMC EA — %s\nSTATE: %s\nMode: %s (%s / %s)\nBias %s: %s\nLONG score: %d/%d  %s\nSHORT score: %d/%d  %s\nBalance: %.0f USC (%.2f USD)  Equity: %.0f USC\nOpen P/L: %.2f USC  Trades today: %d  Daily P/L: %.2f USC\nLast: %s",
+      _Symbol, StateText(g_state), ModeLabel(g_mode), TfText(g_tfBias), TfText(g_tfEntry), TfText(g_tfBias), biasTxt,
+      g_scoreLong, ScoreMax(), g_scoreTextLong,
+      g_scoreShort, ScoreMax(), g_scoreTextShort,
+      balance, balance / 100.0, equity,
+      OpenPositionProfit(), g_tradesToday, g_dailyPnL,
+      g_lastEvent);
+   return txt;
 }
 
 //+------------------------------------------------------------------+
@@ -1386,7 +1824,7 @@ int OnInit()
    g_state = g_tradingEnabled ? STATE_SCAN : STATE_STOPPED;
    g_lastEvent = g_tradingEnabled ? "EA loaded — trading ENABLED (InpStartEnabled)"
                                   : "EA loaded — send /start in Telegram to enable trading";
-   Print("EnigmaSMC_EA v1.12 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
+   Print("EnigmaSMC_EA v1.14 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
          " (", ModeDesc(g_mode), "). Trading starts ",
          g_tradingEnabled ? "ENABLED." : "STOPPED; use Telegram /start.");
    if(TelegramEnabled())
@@ -1409,11 +1847,7 @@ void OnDeinit(const int reason)
    if(hATR != INVALID_HANDLE) IndicatorRelease(hATR);
    if(hEMA != INVALID_HANDLE) IndicatorRelease(hEMA);
    if(hADX != INVALID_HANDLE) IndicatorRelease(hADX);
-   string names[10] = {"ENIGMA_BG","ENIGMA_L0","ENIGMA_L1","ENIGMA_L2","ENIGMA_L3",
-                       "ENIGMA_L4","ENIGMA_L5","ENIGMA_L6","ENIGMA_L7","ENIGMA_L9"};
-   for(int i = 0; i < 10; i++) ObjectDelete(0, names[i]);
-   ObjectDelete(0, "ENIGMA_L8");
-   ObjectDelete(0, "ENIGMA_L10");
+   DeleteDashboard();
    ChartRedraw();
 }
 
@@ -1448,7 +1882,7 @@ void OnTick()
    if(newState != g_state)
    {
       Print("PIPELINE: ", StateText(g_state), " -> ", StateText(newState),
-            " | LONG ", g_scoreLong, "/7  SHORT ", g_scoreShort, "/7  bias ", g_bias,
+            " | LONG ", g_scoreLong, "/", ScoreMax(), "  SHORT ", g_scoreShort, "/", ScoreMax(), "  bias ", g_bias,
             "  ADX ", DoubleToString(g_adx, 1), "  ATRx ", DoubleToString(g_atrRatio, 2));
       g_state = newState;
    }
