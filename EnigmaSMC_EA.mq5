@@ -1,6 +1,6 @@
 //+------------------------------------------------------------------+
 //|                                              EnigmaSMC_EA.mq5    |
-//|  EnigmaSMC EA v1.19 — SUPER (SMC + Supply & Demand + JPN225 ideas)  |
+//|  EnigmaSMC EA v1.20 — SUPER (SMC + Supply & Demand + JPN225 ideas + audit fixes)  |
 //|  Smart Money Concept + Supply & Demand + Volume Profile EA (MT5)  |
 //|  Cent account $10 (= 1,000 USC). Telegram controlled.             |
 //|                                                                    |
@@ -12,8 +12,9 @@
 //|   TP        — hasil: TP kena (atau SL kena — itu juga hasil)          |
 //|  Filter adaptif: ADX timeframe bias (skip saat ranging), ATR vs      |
 //|  rata-ratanya (skip saat pasar mati atau meledak), veto bias,         |
-//|  no-chase (skip kalau harga sudah lari > 0.5 ATR dari bar sinyal).   |
-//|  Skor /8: bias (EMA50, timeframe mode) + BOS/CHoCH + sweep + OB     |
+//|  no-chase (skip kalau harga sudah lari > 0.5 ATR dari bar sinyal,     |
+//|  dua arah sejak v1.20).                                               |
+//|  Skor /8: bias (EMA50, timeframe mode) + BOS + sweep + OB             |
 //|  + volume + POC/Value Area + S&D zona segar. Masuk hanya skor >= 6,  |
 //|  searah bias (bila S&D dimatikan, skor /7 dan ambang 5 = v1.12).    |
 //|  JUJUR: EA ini TIDAK menjanjikan profit dan TIDAK bisa               |
@@ -29,6 +30,10 @@
 //|  If the minimum-lot risk exceeds InpMaxRiskPercent the EA skips    |
 //|  the trade and says so on the dashboard. Zero trades on a day      |
 //|  with no setup is CORRECT behaviour.                               |
+//|  v1.20: anggaran loss harian juga dicek SEBELUM entry — di akun     |
+//|  1.000 USC cek ini bisa memblokir hampir semua trade. Itu JUJUR:    |
+//|  aturan risk 1% / loss harian 3% tidak bisa dipenuhi dengan lot    |
+//|  minimum di ukuran akun ini (lihat README).                        |
 //|  No news API is used. Telegram via WebRequest to api.telegram.org  |
 //|  (add it to MT5 Tools > Options > Expert Advisors > WebRequest).   |
 //|  BRIDGE WEBSITE <-> EA (v1.11): EA melaporkan status ke website     |
@@ -61,6 +66,9 @@
 //|   dihitung dari BAR TERTUTUP saja (no repaint). Base = 3 bar         |
 //|   rapat (range <= InpZoneBaseATR x ATR entry-TF); bar rally          |
 //|   menembus base dan harga menjauh >= InpMinZoneStrength x ATR.       |
+//|   Leg-in (v1.20): sebelum base, harga pernah bergerak >= minDep      |
+//|   dari sisi datangnya (demand: ada bar yang close di bawah baseLow   |
+//|   - minDep; supply: sebaliknya) — tanpa ini zona hanya base-rally.  |
 //|   Zona SEGAR = harga belum pernah kembali ke zona sejak terbentuk    |
 //|   (belum dites / unmitigated). +1 skor bila entry di dalam zona      |
 //|   segar searah — skor jadi /8, ambang efektif 6/8 (75%, setara      |
@@ -86,11 +94,35 @@
 //|   divalidasi ulang lewat backtest, bukan angka universal.           |
 //|   (2) Flat exit per jam: tutup semua posisi saat jam GMT mencapai   |
 //|   InpFlatHourGMT (default 20 = akhir sesi London+NY). Dicek tiap   |
-//|   tick, pakai TimeGMT() agar konsisten dengan SessionOK(). JAM      |
-//|   ADALAH GMT — sesuaikan bila server broker beda zona waktu.       |
+//|   tick, pakai GmtNow() (TimeCurrent - InpServerGMTOffset, v1.20)    |
+//|   agar konsisten dengan SessionOK(). JAM ADALAH GMT — verifikasi    |
+//|   offset server broker di VPS (Print TimeCurrent vs TimeGMT).       |
 //|   Flat close dicatat sebagai "FLAT EXIT" (bukan TP/SL) di Last      |
 //|   Event + statistik sesi. v1.19 default OFF = logika trading       |
 //|   v1.18 persis — backtest baseline v1.18 tetap berlaku.             |
+//|  AUDIT FIXES (v1.20) — temuan audit Claude atas v1.19, semua        |
+//|  terkonfirmasi + diperbaiki (detail di README): (1) ArraySetAsSeries|
+//|  — array harga HARUS series ([0]=bar berjalan); (2) anggaran loss   |
+//|  harian sebelum entry + tutup posisi saat limit kena; (3) limit      |
+//|  harian tidak lagi mematikan EA permanen; (4) offset GMT eksplisit   |
+//|  InpServerGMTOffset (default 2 = Exness winter); (5) OnTick          |
+//|  diurut ulang (DailyCheck/close/BE/flat dulu) + gerbang entry        |
+//|  setelah jam flat + flat wrap-safe; (6) guard volume sepi + Vol      |
+//|  point dari filter sepi saat ON; (7) 1 entry per bar + cooldown      |
+//|  30 dtk + cek broker (stops level, spread, margin); (8) fraktal     |
+//|  dari bar tertutup; (9) OB dari bar BOS; (10) FVG belum terisi +     |
+//|  POC diskon/premium; (11) sweep vs swing lama; (12) SL dari sisi     |
+//|  entry + buffer 0.1 ATR; (13) S&D leg-in + freshness bar [1] +       |
+//|  veto overlap + ChaseOK dua arah; (14) lot MathFloor + epsilon +     |
+//|  TICK_VALUE_LOSS + guard maxLot<minLot; (15) HasOwnPosition iterasi  |
+//|  semua posisi (magic); (16) P/L tutup via POSITION_IDENTIFIER +      |
+//|  komisi/swap + label BE HIT + pulih posisi saat restart; (17) mode   |
+//|  case-insensitive + cek rollback indikator; LOW: cek PositionModify, |
+//|  timeout WebRequest dipendek + antrean Telegram OnTick, CHoCH        |
+//|  dihapus dari klaim (hanya BOS yang diimplementasi). BASELINE        |
+//|  HARUS DIULANG DARI NOL — angka pra-fix tidak bisa dibanding         |
+//|  angka pasca-fix (strategi yang dijalankan sebelumnya bukan yang     |
+//|  dimaksud karena bug #1).                                            |
 //|  DASHBOARD v1.18 — jarak vertikal dilebarin lagi + label " :" +    |
 //|   spread pips + BUY/SELL, logika trading TIDAK berubah: header      |
 //|   Y=10, sub Y=42, badge Y=68, strip pertama Y=102, baris 30px,     |
@@ -109,7 +141,7 @@
 //|   tetap berlaku (tes v1.18 di periode yang sama).                   |
 //+------------------------------------------------------------------+
 #property copyright "EnigmaSMC_EA — paper/demo first, no profit promise"
-#property version   "1.19"
+#property version   "1.20"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -166,9 +198,11 @@ input bool   InpUseFlatHour     = false;       // Tutup semua posisi di jam tert
 input int    InpFlatHourGMT     = 20;          // Jam tutup (GMT) — default = akhir sesi London+NY (0-23)
 //--- inputs: filters
 input int    InpMaxSpreadPoints = 30;          // Max spread in points (0 = no limit)
+input int    InpMaxSpreadPointsBTC = 5000;     // Max spread (points) bila _Digits <= 2 (BTCUSD) — 30 pts = $0,30 akan memblokir hampir semua entry BTC; verifikasi spread live di VPS dan sesuaikan (v1.20 M3)
 input bool   InpUseSession      = true;        // Trade only in session hours
 input int    InpSessionStartGMT = 7;           // Session start hour (GMT)
 input int    InpSessionEndGMT   = 20;          // Session end hour (GMT)
+input int    InpServerGMTOffset = 2;           // Selisih jam server broker terhadap GMT (Exness GMT+2 winter; VERIFIKASI di VPS dengan Print TimeCurrent vs TimeGMT, sesuaikan — v1.20 audit #4)
 //--- inputs: adaptive filters (ANALISA > EKSEKUSI — jangan entry ngawur)
 input int    InpMinADX          = 20;          // Min ADX (bias TF) untuk entry (0 = filter mati; < 20 = ranging/choppy, skip)
 input int    InpADXPeriod       = 14;          // ADX period (bias TF)
@@ -265,6 +299,13 @@ datetime g_qvBarTime = 0;              // waktu bar tertutup terakhir saat RelVo
 double   g_qvRelVol = -1.0;            // RelVolume terakhir (cache, -1 = data kurang)
 bool     g_flatClosed = false;         // true bila posisi terakhir ditutup flat exit
 int      g_flatHour = -1;              // jam GMT saat flat exit terjadi
+//--- v1.20 audit fixes runtime
+datetime g_lastEntryBar = 0;           // waktu bar sinyal entry terakhir (audit #7: 1 entry per bar)
+datetime g_nextTry = 0;                // cooldown setelah order gagal (audit #7: 30 detik)
+ulong    g_openPosId = 0;              // POSITION_IDENTIFIER posisi terbuka (audit #16: akuntansi tutup)
+bool     g_beMoved = false;            // true bila SL sudah dipindah ke breakeven (audit #16: label BE HIT)
+double   g_openRiskUSC = 0.0;          // risiko uang trade yang sedang terbuka, USC (audit #16)
+string   g_tgQueue[];                  // antrean pesan Telegram dari jalur OnTick (audit LOW: dikirim OnTimer)
 
 //+------------------------------------------------------------------+
 //| Helpers                                                          |
@@ -333,9 +374,37 @@ void SendTelegram(const string msg)
    char data[];
    char result[];
    string headers;
-   int res = WebRequest("GET", url, "", 5000, data, result, headers);
+   int res = WebRequest("GET", url, "", 2000, data, result, headers);
    if(res != 200)
       Print("Telegram send failed, HTTP ", res);
+}
+
+// Antrean Telegram (v1.20, audit LOW): WebRequest sinkron dari jalur
+// OnTick (TryEntry/CheckClose/ManageFlatRule/DailyCheck) bisa menunda
+// breakeven / flat exit beberapa detik. Pesan dari jalur OnTick masuk
+// antrean dan dikirim dari OnTimer (maks 3 per tick timer).
+void QueueTelegram(const string msg)
+{
+   if(!TelegramEnabled()) return;
+   int n = ArraySize(g_tgQueue);
+   if(n >= 20)
+   {
+      for(int i = 1; i < n; i++) g_tgQueue[i - 1] = g_tgQueue[i];
+      ArrayResize(g_tgQueue, 19);
+      n = 19;
+   }
+   ArrayResize(g_tgQueue, n + 1);
+   g_tgQueue[n] = msg;
+}
+
+void FlushTelegramQueue()
+{
+   int n = ArraySize(g_tgQueue);
+   if(n <= 0) return;
+   int send = (int)MathMin(3, n);
+   for(int i = 0; i < send; i++) SendTelegram(g_tgQueue[i]);
+   for(int i = send; i < n; i++) g_tgQueue[i - send] = g_tgQueue[i];
+   ArrayResize(g_tgQueue, n - send);
 }
 
 // Extract a long integer after a key in a JSON string; -1 if not found
@@ -383,11 +452,11 @@ void PollTelegram()
    if(!TelegramEnabled()) return;
    string url = "https://api.telegram.org/bot" + InpTelegramToken +
                 "/getUpdates?offset=" + IntegerToString(g_lastUpdateId + 1) +
-                "&timeout=2";
+                "&timeout=0";
    char data[];
    char result[];
    string headers;
-   int res = WebRequest("GET", url, "", 5000, data, result, headers);
+   int res = WebRequest("GET", url, "", 3000, data, result, headers);
    if(res != 200) return;
    string body = CharArrayToString(result);
    // Process each update_id in the batch (simple scan, newest last wins)
@@ -403,6 +472,8 @@ void PollTelegram()
       string text = JsonTextAfter(chunk, "\"text\":\"");
       long chatId = JsonLong(chunk, "\"chat\":{\"id\":");
       pos = p + 12;
+      // chatId < 0 = grup Telegram — SENGAJA diabaikan (bot single-owner,
+      // hanya chat pribadi owner yang dilayani; bukan bug).
       if(text == "" || chatId < 0) continue;
       if(InpTelegramChatId != "" && chatId != StringToInteger(InpTelegramChatId))
          continue;   // ignore messages from other chats
@@ -415,7 +486,9 @@ void HandleCommand(const string cmd)
    if(cmd == "/start")
    {
       g_tradingEnabled = true;
-      g_dailyLimitHit = false;
+      // v1.20 M1: /start TIDAK mereset g_dailyLimitHit — limit harian
+      // tetap berlaku sampai rollover hari (sebelumnya /start setelah
+      // limit kena lalu DailyCheck trip lagi tick berikutnya = sia-sia).
       g_state = STATE_SCAN;
       g_lastEvent = "Telegram /start — trading ENABLED";
       Print(g_lastEvent);
@@ -538,11 +611,22 @@ void ApplyMode(const string mode)
       // jalan dengan handle rusak.
       g_mode = oldMode;
       SetModeParams(g_mode);
-      RecreateIndicators();
+      if(!RecreateIndicators())
+      {
+         // v1.20 audit #17: rollback pun gagal — JANGAN jalan dengan
+         // handle rusak. Trading dimatikan (butuh attach ulang / restart).
+         Print("Ganti mode GAGAL + rollback indikator GAGAL — trading DIMATIKAN");
+         g_tradingEnabled = false;
+         g_state = STATE_STOPPED;
+         return;
+      }
       Print("Ganti mode GAGAL — kembali ke ", ModeLabel(g_mode));
       return;
    }
    g_signalDir = 0; g_signalBarTime = 0; g_signalScore = 0;
+   // v1.20 audit #6c/#17: cache zona/volume dari timeframe lama tidak
+   // boleh terbawa ke mode baru (scan ulang di bar tertutup berikutnya).
+   g_sdScanBarTime = 0; g_qvBarTime = 0; g_sdDemCount = 0; g_sdSupCount = 0;
    g_lastEvent = "Mode diubah ke " + ModeLabel(g_mode) + " (dari website)";
    Print(g_lastEvent, " — ", ModeDesc(g_mode));
    SendTelegram("EnigmaSMC EA: MODE diubah ke " + ModeLabel(g_mode) +
@@ -631,7 +715,7 @@ void SendHeartbeat()
          DoubleToString(lcLot, 2), DoubleToString(lcProfit, 2), (long)lcTime);
    }
    string json = StringFormat(
-      "{\"magic\":%I64u,\"version\":\"1.19\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
+      "{\"magic\":%I64u,\"version\":\"1.20\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
       "\"balance\":%s,\"equity\":%s,\"margin\":%s,\"freeMargin\":%s,\"marginLevel\":%s,\"floatingPnL\":%s,"
       "\"tradesToday\":%d,\"dailyPnL\":%s,\"lastClosedPnL\":%s,"
       "\"lastEvent\":\"%s\",\"reportedAt\":\"%s\",\"position\":%s,\"lastClosed\":%s}",
@@ -662,7 +746,7 @@ void SendHeartbeat()
    if(ArraySize(data) > 0 && data[ArraySize(data) - 1] == 0)
       ArrayResize(data, ArraySize(data) - 1);
    string url = InpBridgeUrl + "/api/ea/heartbeat";
-   int res = WebRequest("POST", url, BridgeHeaders(), 5000, data, result, headers);
+   int res = WebRequest("POST", url, BridgeHeaders(), 3000, data, result, headers);
    if(res != 200)
       Print("Bridge heartbeat gagal, HTTP ", res, " (", url, ")");
 }
@@ -674,7 +758,7 @@ void PollBridgeCommand()
    char result[];
    string headers;
    string url = InpBridgeUrl + "/api/ea/command";
-   int res = WebRequest("GET", url, BridgeHeaders(), 5000, data, result, headers);
+   int res = WebRequest("GET", url, BridgeHeaders(), 3000, data, result, headers);
    if(res != 200)
    {
       Print("Bridge poll perintah gagal, HTTP ", res, " (", url, ")");
@@ -740,10 +824,13 @@ double H1EMA()
 }
 
 // Most recent swing high/low over closed entry-TF bars (fractal, 2 bars each side)
-double LastSwingHigh(int &outIdx)
+// v1.20 audit #8: loop mulai i=3 (atau `from`) — bar [0] yang belum
+// tertutup tidak boleh jadi fraktal. Parameter `from` untuk cek sweep
+// (#11): swing acuan harus sudah ada SEBELUM bar penyapu.
+double LastSwingHigh(int &outIdx, int from = 3)
 {
    outIdx = -1;
-   for(int i = 2; i < g_m15Count - 2 && i < 60; i++)
+   for(int i = from; i < g_m15Count - 2 && i < 60; i++)
    {
       if(g_m15[i].high > g_m15[i-1].high && g_m15[i].high > g_m15[i+1].high &&
          g_m15[i].high >= g_m15[i-2].high && g_m15[i].high >= g_m15[i+2].high)
@@ -755,10 +842,10 @@ double LastSwingHigh(int &outIdx)
    return 0.0;
 }
 
-double LastSwingLow(int &outIdx)
+double LastSwingLow(int &outIdx, int from = 3)
 {
    outIdx = -1;
-   for(int i = 2; i < g_m15Count - 2 && i < 60; i++)
+   for(int i = from; i < g_m15Count - 2 && i < 60; i++)
    {
       if(g_m15[i].low < g_m15[i-1].low && g_m15[i].low < g_m15[i+1].low &&
          g_m15[i].low <= g_m15[i-2].low && g_m15[i].low <= g_m15[i+2].low)
@@ -821,7 +908,7 @@ bool VolumeConfirmed()
 
 //+------------------------------------------------------------------+
 //| Confluence scoring (long and short, symmetric)                   |
-//| Components: bias, BOS/CHoCH, sweep, OB retest, FVG, volume, POC  |
+//| Components: bias, BOS, sweep, OB retest, FVG, volume, POC  |
 //+------------------------------------------------------------------+
 void ComputeScores()
 {
@@ -836,11 +923,11 @@ void ComputeScores()
    int idxH = -1, idxL = -1;
    double swingH = LastSwingHigh(idxH);
    double swingL = LastSwingLow(idxL);
-   double point = _Point;
    double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
    double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
 
-   // --- BOS / CHoCH: a closed entry-TF bar breaks the last swing
+   // --- BOS: a closed entry-TF bar breaks the last swing
+   // (v1.20: CHoCH dihapus dari klaim — hanya BOS yang diimplementasi)
    bool bosLong = false, bosShort = false;
    if(swingH > 0)
       for(int i = 1; i <= 3; i++) if(g_m15[i].close > swingH) bosLong = true;
@@ -848,22 +935,38 @@ void ComputeScores()
       for(int i = 1; i <= 3; i++) if(g_m15[i].close < swingL) bosShort = true;
 
    // --- Liquidity sweep: wick beyond a swing, close back inside
+   // v1.20 audit #11: acuan harus swing yang SUDAH ADA sebelum bar
+   // penyapu (bila tidak, bar penyapu + 2 reversal jadi fraktal baru
+   // dan sweep tidak pernah terdeteksi). Toleransi 0.1 ATR, bukan 2 point.
    bool sweepLong = false, sweepShort = false;   // sweepLong = lows swept (bullish)
+   double sweepTol = 0.1 * g_atr;
    if(swingL > 0)
       for(int i = 1; i <= 4; i++)
-         if(g_m15[i].low < swingL - 2 * point && g_m15[i].close > swingL) sweepLong = true;
+      {
+         int ix; double s = LastSwingLow(ix, i + 3);
+         if(s > 0 && g_m15[i].low < s - sweepTol && g_m15[i].close > s) sweepLong = true;
+      }
    if(swingH > 0)
       for(int i = 1; i <= 4; i++)
-         if(g_m15[i].high > swingH + 2 * point && g_m15[i].close < swingH) sweepShort = true;
+      {
+         int ix; double s = LastSwingHigh(ix, i + 3);
+         if(s > 0 && g_m15[i].high > s + sweepTol && g_m15[i].close < s) sweepShort = true;
+      }
 
    // --- Order block retest: last opposing candle before the BOS bar, price back in its range
    bool obLong = false, obShort = false;
    double obLongHigh = 0, obLongLow = 0, obShortHigh = 0, obShortLow = 0;
    if(bosLong && idxH > 0)
    {
-      for(int j = idxH + 1; j <= idxH + 10 && j < g_m15Count; j++)
+      // v1.20 audit #9: cari dulu BAR BOS (bar tertutup paling AWAL
+      // yang close-nya menembus swing), lalu OB = candle lawan terakhir
+      // SEBELUM bar BOS itu (bukan sebelum swing — itu zona basi).
+      int bosIdx = -1;
+      for(int i = 3; i >= 1; i--) if(g_m15[i].close > swingH) { bosIdx = i; break; }
+      if(bosIdx > 0)
+      for(int j = bosIdx + 1; j <= bosIdx + 10 && j < g_m15Count; j++)
       {
-         if(g_m15[j].close < g_m15[j].open)   // last bearish candle before the break
+         if(g_m15[j].close < g_m15[j].open)   // last bearish candle before the BOS bar
          {
             obLongHigh = g_m15[j].high; obLongLow = g_m15[j].low;
             break;
@@ -876,7 +979,11 @@ void ComputeScores()
    }
    if(bosShort && idxL > 0)
    {
-      for(int j = idxL + 1; j <= idxL + 10 && j < g_m15Count; j++)
+      // v1.20 audit #9: sama seperti long — OB dari bar BOS (simetris).
+      int bosIdxS = -1;
+      for(int i = 3; i >= 1; i--) if(g_m15[i].close < swingL) { bosIdxS = i; break; }
+      if(bosIdxS > 0)
+      for(int j = bosIdxS + 1; j <= bosIdxS + 10 && j < g_m15Count; j++)
       {
          if(g_m15[j].close > g_m15[j].open)
          {
@@ -891,21 +998,40 @@ void ComputeScores()
    }
 
    // --- Fair Value Gap (3-candle gap) in the last 8 closed bars
+   // v1.20 audit #10: gap hanya dihitung bila BELUM terisi penuh —
+   // tidak ada bar yang lebih baru menembus batas jauh gap.
    bool fvgLong = false, fvgShort = false;
    for(int i = 1; i <= 8 && i + 2 < g_m15Count; i++)
    {
-      if(g_m15[i].low > g_m15[i+2].high) fvgLong = true;    // bullish gap
-      if(g_m15[i].high < g_m15[i+2].low) fvgShort = true;   // bearish gap
+      double gapLo = g_m15[i+2].high, gapHi = g_m15[i].low;   // bullish gap
+      if(gapHi > gapLo)
+      {
+         bool filled = false;
+         for(int k = 1; k < i; k++) if(g_m15[k].low <= gapLo) { filled = true; break; }
+         if(!filled) fvgLong = true;
+      }
+      double gapHi2 = g_m15[i+2].low, gapLo2 = g_m15[i].high;   // bearish gap
+      if(gapLo2 < gapHi2)
+      {
+         bool filled = false;
+         for(int k = 1; k < i; k++) if(g_m15[k].high >= gapHi2) { filled = true; break; }
+         if(!filled) fvgShort = true;
+      }
    }
 
-   bool volOk = VolumeConfirmed();
+   // v1.20 audit #6/#7d: bila filter volume sepi ON, Vol point diberikan
+   // oleh filter itu sendiri (RelVolume < maks = konfirmasi volume) —
+   // bukan oleh volume di atas rata-rata (yang justru bertabrakan dengan
+   // arti "sepi"). Bila filter OFF, perilaku lama (v1.19).
+   bool volOk = InpUseQuietVolume ? QuietVolumeOK() : VolumeConfirmed();
    bool pocOk = CalcVolumeProfile(g_poc, g_vah, g_val);
-   // POC/VA confluence: price inside the value area (or within 0.5 ATR of POC)
+   // POC/VA confluence: diskon vs premium (v1.20 audit #10) — tidak bisa
+   // true bersamaan (sebelumnya keduanya true setiap kali harga di VA).
    bool pocLong = false, pocShort = false;
    if(pocOk)
    {
-      pocLong  = (bid >= g_val && bid <= g_vah + g_atr * 0.5);
-      pocShort = (ask >= g_val - g_atr * 0.5 && ask <= g_vah);
+      pocLong  = (bid >= g_val && bid <= g_poc);
+      pocShort = (ask >= g_poc && ask <= g_vah);
    }
 
    if(g_bias == 1)  g_scoreLong++;
@@ -961,6 +1087,10 @@ void ComputeScores()
 //|    InpZoneBaseATR x ATR entry-TF).                                 |
 //|  - Rally = bar berikutnya menembus base (demand: close bullish    |
 //|    di atas baseHigh; supply: close bearish di bawah baseLow).     |
+//|  - Leg-in (v1.20): sebelum base, harga pernah bergerak >=           |
+//|    InpMinZoneStrength x ATR dari sisi datangnya (demand: ada bar    |
+//|    yang close di bawah baseLow - minDep; supply: sebaliknya).      |
+//|    Tanpa leg-in zona hanya base-rally, bukan rally-base-rally.     |
 //|  - Kekuatan = gerakan harga menjauh dari zona setelah rally        |
 //|    (>= InpMinZoneStrength x ATR, kalau tidak zona diabaikan).      |
 //|  - SEGAR = sejak terbentuk, tidak ada bar tertutup yang kembali    |
@@ -1003,7 +1133,16 @@ void ScanSupplyDemandZones()
          double dep = depHi - bHi;
          if(dep >= minDep)
          {
+            // v1.20 audit #10a: leg-in — kaki pertama rally harus ada:
+            // ada bar (r+4..r+10) yang close >= minDep DI BAWAH base.
+            bool legIn = false;
+            for(int j = r + 4; j <= r + 10 && j < g_m15Count; j++)
+               if(g_m15[j].close < bLo - minDep) { legIn = true; break; }
+            if(!legIn) continue;
             bool fresh = true;
+            // v1.20 audit #10b: bar [1] dikecualikan dari cek sumbu,
+            // tapi bila bar [1] CLOSE menembus zona, zona tidak segar lagi.
+            if(g_m15[1].close < bLo) fresh = false;
             for(int i = 2; i < r; i++)
             {
                if(g_m15[i].low <= bHi) { fresh = false; break; }
@@ -1032,7 +1171,15 @@ void ScanSupplyDemandZones()
          double dep = bLo - depLo;
          if(dep >= minDep)
          {
+            // v1.20 audit #10a: leg-in simetris — ada bar (r+4..r+10)
+            // yang close >= minDep DI ATAS base.
+            bool legIn = false;
+            for(int j = r + 4; j <= r + 10 && j < g_m15Count; j++)
+               if(g_m15[j].close > bHi + minDep) { legIn = true; break; }
+            if(!legIn) continue;
             bool fresh = true;
+            // v1.20 audit #10b: bar [1] CLOSE menembus zona -> tidak segar.
+            if(g_m15[1].close > bHi) fresh = false;
             for(int i = 2; i < r; i++)
             {
                if(g_m15[i].high >= bLo) { fresh = false; break; }
@@ -1073,28 +1220,31 @@ bool AtFreshZone(int dir, double price)
    return false;
 }
 
-// Veto zona lawan: ada zona segar LAWAN yang dimulai di antara entry
-// dan TP — harga harus menembus zona itu dulu sebelum TP tercapai.
+// Veto zona lawan: ada zona segar LAWAN yang OVERLAP dengan jalur
+// entry–TP — harga harus menembus zona itu dulu sebelum TP tercapai.
 // true = setup GUGUR. blockPrice = batas zona yang menghadang.
 bool OpposingZoneBlocks(int dir, double entry, double tp, double &blockPrice)
 {
    blockPrice = 0.0;
-   if(dir == 1)   // long: supply segar di atas entry, di bawah TP
+   if(dir == 1)   // long: supply segar yang menutupi sebagian jalur entry->TP
    {
       for(int i = 0; i < g_sdSupCount; i++)
       {
-         if(g_sdSupLow[i] > entry && g_sdSupLow[i] < tp)
+         // v1.20 audit #10c: veto bila zona MENUTUPI sebagian jalur
+         // (sebelumnya hanya bila zona DIMULAI di atas entry — long yang
+         // masuk DI DALAM supply segar tidak diveto).
+         if(g_sdSupHigh[i] > entry && g_sdSupLow[i] < tp)
          {
             blockPrice = g_sdSupLow[i];
             return true;
          }
       }
    }
-   else if(dir == -1)   // short: demand segar di bawah entry, di atas TP
+   else if(dir == -1)   // short: demand segar yang menutupi sebagian jalur entry->TP
    {
       for(int i = 0; i < g_sdDemCount; i++)
       {
-         if(g_sdDemHigh[i] < entry && g_sdDemHigh[i] > tp)
+         if(g_sdDemLow[i] < entry && g_sdDemHigh[i] > tp)
          {
             blockPrice = g_sdDemHigh[i];
             return true;
@@ -1118,7 +1268,10 @@ double CalcLot(double slDistancePoints, double &outActualRiskPct)
    outActualRiskPct = 0.0;
    double balance = AccountInfoDouble(ACCOUNT_BALANCE);
    if(balance <= 0 || slDistancePoints <= 0) return 0.0;
-   double tickValue = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
+   // v1.20 audit #14: sisi RUGI pakai TICK_VALUE_LOSS (fallback ke
+   // TICK_VALUE bila broker mengembalikan 0).
+   double tickValue = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE_LOSS);
+   if(tickValue <= 0) tickValue = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
    double tickSize  = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
    if(tickValue <= 0 || tickSize <= 0) return 0.0;
    double riskMoney = balance * InpRiskPercent / 100.0;
@@ -1128,7 +1281,16 @@ double CalcLot(double slDistancePoints, double &outActualRiskPct)
    double lotStep = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
    double minLot = MathMax(SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN), InpMinLot);
    double maxLot = MathMin(SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX), InpMaxLot);
-   if(lotStep > 0) lot = MathFloor(lot / lotStep) * lotStep;
+   if(maxLot < minLot)
+   {
+      // v1.20 audit #14: jangan pernah kirim lot di bawah minimum broker
+      // (sebelumnya lot bisa terjepit di bawah min lalu order ditolak tiap tick).
+      Print("CalcLot config error: maxLot ", DoubleToString(maxLot, 2),
+            " < minLot ", DoubleToString(minLot, 2),
+            " — cek InpMinLot/InpMaxLot");
+      return 0.0;
+   }
+   if(lotStep > 0) lot = MathFloor(lot / lotStep + 1e-9) * lotStep;   // v1.20 audit #14: epsilon lawan pembulatan float (0.03/0.01 = 2.9999)
    if(lot < minLot) lot = minLot;
    if(lot > maxLot) lot = maxLot;
    // REAL risk at the lot actually used (min-lot floor can make it much bigger than InpRiskPercent)
@@ -1139,17 +1301,26 @@ double CalcLot(double slDistancePoints, double &outActualRiskPct)
 
 bool SpreadOK()
 {
-   if(InpMaxSpreadPoints <= 0) return true;
+   // v1.20 M3: BTCUSD (_Digits<=2) pakai batas sendiri — 30 points di
+   // BTC = $0,30 dan akan memblokir hampir semua entry BTC.
+   int maxPts = (_Digits <= 2) ? InpMaxSpreadPointsBTC : InpMaxSpreadPoints;
+   if(maxPts <= 0) return true;
    double spread = (SymbolInfoDouble(_Symbol, SYMBOL_ASK) -
                     SymbolInfoDouble(_Symbol, SYMBOL_BID)) / _Point;
-   return (spread <= InpMaxSpreadPoints);
+   return (spread <= maxPts);
 }
+
+// Jam GMT eksplisit (v1.20, audit #4): TimeGMT() di Strategy Tester
+// diturunkan dari zona waktu PC — pakai offset server broker yang
+// eksplisit supaya sesi + flat exit konsisten di tester dan live.
+// Exness default GMT+2 (winter); VERIFIKASI di VPS dan sesuaikan.
+datetime GmtNow() { return TimeCurrent() - InpServerGMTOffset * 3600; }
 
 bool SessionOK()
 {
    if(!InpUseSession) return true;
    MqlDateTime dt;
-   TimeToStruct(TimeGMT(), dt);
+   TimeToStruct(GmtNow(), dt);
    if(InpSessionStartGMT <= InpSessionEndGMT)
       return (dt.hour >= InpSessionStartGMT && dt.hour < InpSessionEndGMT);
    return (dt.hour >= InpSessionStartGMT || dt.hour < InpSessionEndGMT);
@@ -1209,15 +1380,16 @@ bool SetupFresh()
    return (g_signalDir != 0 && g_signalBarTime == g_m15[1].time);
 }
 
-// No-chase rule: skip if the current price already ran far past the
-// signal bar's close. dist <= 0 (price moved in our favour) passes.
+// No-chase rule: skip if the current price already ran far from the
+// signal bar's close — either direction (v1.20 audit #10d: gerakan
+// MELAWAN arah juga dibatasi; sebelumnya dist negatif selalu lolos).
 bool ChaseOK(const int dir)
 {
    if(InpMaxChaseATR <= 0) return true;   // rule off
    double refPrice = g_m15[1].close;
    double dist = (dir == 1) ? (SymbolInfoDouble(_Symbol, SYMBOL_ASK) - refPrice)
                             : (refPrice - SymbolInfoDouble(_Symbol, SYMBOL_BID));
-   return (dist <= InpMaxChaseATR * g_atr);
+   return (MathAbs(dist) <= InpMaxChaseATR * g_atr);
 }
 
 //+------------------------------------------------------------------+
@@ -1238,6 +1410,7 @@ double RelVolumeEntry()
    int need = (int)(InpRelVolumeDays * barsPerDay * 1.5) + 10;
    if(need > 20000) need = 20000;
    MqlRates bars[];
+   ArraySetAsSeries(bars, true);   // v1.20 audit #1: [1] harus bar tertutup terakhir
    int n = CopyRates(_Symbol, g_tfEntry, 0, need, bars);
    if(n < 10) return -1.0;
    // Bar tertutup terakhir = indeks 1; jam+menitnya jadi patokan.
@@ -1256,7 +1429,7 @@ double RelVolumeEntry()
       volSum += bars[i].tick_volume;
       days++;
    }
-   if(days < InpRelVolumeMinDays) return -1.0;
+   if(days <= 0 || days < InpRelVolumeMinDays) return -1.0;   // v1.20 audit #6b: guard pembagi nol
    double avg = (double)volSum / days;
    if(avg <= 0) return -1.0;
    return (double)bars[1].tick_volume / avg;
@@ -1295,11 +1468,22 @@ void SetBlockReason(const string reason)
 //+------------------------------------------------------------------+
 bool HasOwnPosition(ulong &ticket)
 {
+   // v1.20 audit #15: PositionSelect(_Symbol) hanya memilih SATU posisi
+   // (di akun hedging bisa jadi posisi manual / EA lain) — iterasi semua
+   // posisi dan cocokkan simbol + magic.
    ticket = 0;
-   if(!PositionSelect(_Symbol)) return false;
-   if(PositionGetInteger(POSITION_MAGIC) != (long)InpMagic) return false;
-   ticket = (ulong)PositionGetInteger(POSITION_TICKET);
-   return true;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if(PositionGetString(POSITION_SYMBOL) == _Symbol &&
+         PositionGetInteger(POSITION_MAGIC) == (long)InpMagic)
+      {
+         ticket = tk;
+         return true;
+      }
+   }
+   return false;
 }
 
 double OpenPositionProfit()
@@ -1317,7 +1501,7 @@ void CloseOwnPosition(const string reason)
    if(trade.PositionClose(t))
    {
       g_lastEvent = "Position closed: " + reason;
-      SendTelegram("EnigmaSMC EA: position closed\n" + reason + "\nSymbol: " + _Symbol);
+      QueueTelegram("EnigmaSMC EA: position closed\n" + reason + "\nSymbol: " + _Symbol);   // v1.20: antre (OnTick path)
    }
    else
       Print("PositionClose failed: ", trade.ResultRetcodeDescription());
@@ -1339,6 +1523,30 @@ double LastClosedDealProfit()
       return HistoryDealGetDouble(deal, DEAL_PROFIT);
    }
    return 0.0;
+}
+
+// Jumlah P/L penutupan SATU posisi (v1.20 audit #16): semua deal posisi
+// itu lewat POSITION_IDENTIFIER — PROFIT + COMMISSION + SWAP.
+// Fallback ke deal OUT terakhir bila identifier tidak diketahui /
+// belum ada deal posisi itu di history.
+double PositionCloseProfit(ulong posId)
+{
+   if(posId != 0 && HistorySelectByPosition(posId))
+   {
+      uint total = HistoryDealsTotal();
+      if(total == 0) return LastClosedDealProfit();
+      double sum = 0.0;
+      for(int i = 0; i < (int)total; i++)
+      {
+         ulong deal = HistoryDealGetTicket(i);
+         if(deal == 0) continue;
+         sum += HistoryDealGetDouble(deal, DEAL_PROFIT)
+              + HistoryDealGetDouble(deal, DEAL_COMMISSION)
+              + HistoryDealGetDouble(deal, DEAL_SWAP);
+      }
+      return sum;
+   }
+   return LastClosedDealProfit();
 }
 
 // Detail trade terakhir yang tertutup (untuk riwayat P&L di website).
@@ -1378,6 +1586,10 @@ void TryEntry()
    ulong t;
    if(HasOwnPosition(t)) return;   // max 1 open position per symbol (checked first:
                                    // no SKIP reason while a position is open)
+   // v1.20 audit #7: 1 entry per bar sinyal + cooldown 30 detik setelah
+   // order gagal (sebelumnya: re-entry tiap tick di bar yang sama,
+   // sampai 10x di Scalping setelah SL kena).
+   if(TimeCurrent() < g_nextTry || g_lastEntryBar == g_m15[1].time) return;
    if(!SpreadOK())
    {
       SetBlockReason("SKIP: spread terlalu lebar");
@@ -1388,6 +1600,15 @@ void TryEntry()
       SetBlockReason(StringFormat("SKIP: di luar jam sesi (%02d:00-%02d:00 GMT)",
                                   InpSessionStartGMT, InpSessionEndGMT));
       return;
+   }
+   // v1.20 audit #5: gerbang entry setelah jam flat — tanpa ini EA bisa
+   // buka posisi setelah jam flat lalu langsung ditutup tick berikutnya
+   // (kena spread berulang sampai g_maxTrades habis).
+   if(InpUseFlatHour)
+   {
+      MqlDateTime fd;
+      TimeToStruct(GmtNow(), fd);
+      if(fd.hour >= InpFlatHourGMT) return;
    }
 
    int dir = 0, score = 0;
@@ -1417,7 +1638,7 @@ void TryEntry()
       double dist = (dir == 1) ? (SymbolInfoDouble(_Symbol, SYMBOL_ASK) - refPrice)
                                : (refPrice - SymbolInfoDouble(_Symbol, SYMBOL_BID));
       SetBlockReason(StringFormat("SKIP: harga sudah lari %.2f ATR dari bar sinyal (maks %.2f) — no-chase",
-                                  dist / g_atr, InpMaxChaseATR));
+                                  MathAbs(dist) / g_atr, InpMaxChaseATR));
       return;
    }
    // JPN225 idea 1 (v1.19): filter volume sepi — entry hanya bila bar
@@ -1444,10 +1665,14 @@ void TryEntry()
    double swingH = LastSwingHigh(idxH);
    double swingL = LastSwingLow(idxL);
    double slDist = g_slAtrMult * g_atr;
+   // v1.20 audit #12: SL diukur dari sisi ENTRY (ask/bid), bukan dari
+   // sisi lawan — sebelumnya SL long jatuh DI ATAS swing low sebesar
+   // spread (mudah kena stop hunt). Buffer 0.1 ATR.
+   double buf = 0.1 * g_atr;
    if(dir == 1 && swingL > 0)
-      slDist = MathMax(slDist, (bid - swingL) + 2 * point);
+      slDist = MathMax(slDist, (ask - swingL) + buf);
    if(dir == -1 && swingH > 0)
-      slDist = MathMax(slDist, (swingH - ask) + 2 * point);
+      slDist = MathMax(slDist, (swingH - bid) + buf);
    slDist = MathMin(slDist, g_slAtrCap * g_atr);
    if(slDist <= 0) return;
 
@@ -1458,6 +1683,17 @@ void TryEntry()
    {
       SetBlockReason(StringFormat("SKIP: real risk %.1f%% > max %.1f%% (min-lot floor, $10 cent)",
                                   actualRiskPct, InpMaxRiskPercent));
+      return;
+   }
+   // v1.20 audit #2: anggaran loss harian — risiko trade ini tidak boleh
+   // melebihi sisa jatah loss hari ini (limit 3% dari ekuitas awal hari
+   // + P/L yang sudah terealisasi). Tanpa ini satu SL 20% bisa lewat
+   // sebelum limit "terdeteksi".
+   double lossAtLot = AccountInfoDouble(ACCOUNT_BALANCE) * actualRiskPct / 100.0;
+   double budget = g_dayStartEquity * InpDailyLossPct / 100.0 + g_dailyPnL;
+   if(lossAtLot > budget)
+   {
+      SetBlockReason("SKIP: risiko trade > sisa jatah loss harian");
       return;
    }
 
@@ -1488,6 +1724,16 @@ void TryEntry()
       }
    }
 
+   // v1.20 audit #7: cek broker sebelum kirim order — SL di bawah jarak
+   // minimum broker, spread > 20% SL, dan margin bebas tidak cukup.
+   double stopsLevel = (double)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL);
+   if(slDist / point < stopsLevel) return;
+   if((ask - bid) > 0.2 * slDist) return;
+   double marginNeed = 0.0;
+   if(!OrderCalcMargin((dir == 1) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL, _Symbol, lot, entry, marginNeed) ||
+      marginNeed > AccountInfoDouble(ACCOUNT_MARGIN_FREE))
+      return;
+
    trade.SetExpertMagicNumber(InpMagic);
    trade.SetDeviationInPoints(10);
    bool ok = (dir == 1) ? trade.Buy(lot, _Symbol, entry, sl, tp, "EnigmaSMC")
@@ -1496,17 +1742,23 @@ void TryEntry()
    {
       g_lastEvent = "Entry FAILED: " + trade.ResultRetcodeDescription();
       Print(g_lastEvent);
+      g_nextTry = TimeCurrent() + 30;   // v1.20 audit #7: jeda 30 detik sebelum coba lagi
       return;
    }
    g_openTicket = trade.ResultOrder();
    g_openEntry = entry; g_openSL = sl; g_openTP = tp; g_openDir = dir;
+   g_lastEntryBar = g_m15[1].time;   // v1.20 audit #7: 1 entry per bar sinyal
+   g_beMoved = false;
+   g_openRiskUSC = AccountInfoDouble(ACCOUNT_BALANCE) * actualRiskPct / 100.0;
+   ulong pt;
+   if(HasOwnPosition(pt)) g_openPosId = (ulong)PositionGetInteger(POSITION_IDENTIFIER);
    g_tradesToday++;
    g_state = STATE_ENTRY;
    string dirTxt = (dir == 1) ? "BUY" : "SELL";
    g_lastEvent = StringFormat("ENTRY %s %.2f lots @ %.5f  SL %.5f  TP %.5f  score %d/%d",
                               dirTxt, lot, entry, sl, tp, score, ScoreMax());
    Print(g_lastEvent);
-   SendTelegram(StringFormat(
+   QueueTelegram(StringFormat(   // v1.20: antre (OnTick path)
       "EnigmaSMC EA: ENTRY %s %s\nLot: %.2f (real risk %.1f%%)\nEntry: %.5f\nSL: %.5f\nTP: %.5f (%.2fR)\nScore: %d/%d\n%s",
       dirTxt, _Symbol, lot, actualRiskPct, entry, sl, tp, g_rrMult, score, ScoreMax(),
       (dir == 1 ? g_scoreTextLong : g_scoreTextShort)));
@@ -1535,8 +1787,15 @@ void ManagePosition()
       if(sl < entry)
       {
          trade.SetExpertMagicNumber(InpMagic);
-         trade.PositionModify(t, NormalizeDouble(entry, digits), tp);
-         g_lastEvent = StringFormat("Breakeven moved SL to entry (BUY +%.1fR)", g_beR);
+         // v1.20 audit LOW: cek hasil modify — sebelumnya event mengaku
+         // breakeven walau modify gagal (lalu dicoba tiap tick).
+         if(trade.PositionModify(t, NormalizeDouble(entry, digits), tp))
+         {
+            g_beMoved = true;
+            g_lastEvent = StringFormat("Breakeven moved SL to entry (BUY +%.1fR)", g_beR);
+         }
+         else
+            Print("Breakeven PositionModify FAILED: ", trade.ResultRetcodeDescription());
       }
    }
    if(type == POSITION_TYPE_SELL && ask <= entry - beTrigger)
@@ -1544,8 +1803,13 @@ void ManagePosition()
       if(sl > entry || sl == 0)
       {
          trade.SetExpertMagicNumber(InpMagic);
-         trade.PositionModify(t, NormalizeDouble(entry, digits), tp);
-         g_lastEvent = StringFormat("Breakeven moved SL to entry (SELL +%.1fR)", g_beR);
+         if(trade.PositionModify(t, NormalizeDouble(entry, digits), tp))
+         {
+            g_beMoved = true;
+            g_lastEvent = StringFormat("Breakeven moved SL to entry (SELL +%.1fR)", g_beR);
+         }
+         else
+            Print("Breakeven PositionModify FAILED: ", trade.ResultRetcodeDescription());
       }
    }
 }
@@ -1554,9 +1818,9 @@ void ManagePosition()
 //| JPN225 idea 2 (v1.19) — hourly flat exit                         |
 //+------------------------------------------------------------------+
 // Tutup semua posisi terbuka saat jam GMT mencapai InpFlatHourGMT.
-// Dicek tiap tick, pakai TimeGMT() agar konsisten dengan SessionOK()
-// (bukan waktu server seperti JPN225 — jam adalah GMT, sesuaikan bila
-// server broker beda zona waktu; lihat README). OFF default.
+// Dicek tiap tick, pakai GmtNow() (v1.20) agar konsisten dengan
+// SessionOK() — jam adalah GMT, sesuaikan offset bila server broker
+// beda zona waktu (lihat README). OFF default.
 // Flag g_flatClosed membuat CheckClose mencatatnya sebagai FLAT EXIT,
 // bukan TP/SL.
 void ManageFlatRule()
@@ -1565,11 +1829,16 @@ void ManageFlatRule()
    if(InpFlatHourGMT < 0 || InpFlatHourGMT > 23) return;   // jam tidak valid -> mati
    ulong t;
    if(!HasOwnPosition(t)) return;
-   MqlDateTime dt;
-   TimeToStruct(TimeGMT(), dt);
-   if(dt.hour < InpFlatHourGMT) return;
+   // v1.20 audit #4/#5: jam GMT eksplisit + wrap-safe — momen flat hari
+   // ini = tengah malam GMT + InpFlatHourGMT; tutup posisi yang dibuka
+   // SEBELUM momen itu begitu jam GMT mencapainya. (Waktu buka posisi
+   // dikonversi ke GMT dulu — POSITION_TIME memakai jam server.)
+   datetime nowGmt = GmtNow();
+   datetime flatMoment = (nowGmt - (nowGmt % 86400)) + InpFlatHourGMT * 3600;
+   datetime openTimeGmt = (datetime)PositionGetInteger(POSITION_TIME) - InpServerGMTOffset * 3600;
+   if(nowGmt < flatMoment || openTimeGmt >= flatMoment) return;
    g_flatClosed = true;
-   g_flatHour = dt.hour;
+   g_flatHour = InpFlatHourGMT;   // v1.20 M5: label pakai jam KONFIGURASI, bukan jam aktual
    CloseOwnPosition(StringFormat("flat exit jam %02d:00 GMT", InpFlatHourGMT));
    ulong t2;
    if(HasOwnPosition(t2)) g_flatClosed = false;   // close gagal — jangan labeli flat nanti
@@ -1583,7 +1852,10 @@ void CheckClose()
    bool isOpen = HasOwnPosition(t);
    if(wasOpen && !isOpen && g_openTicket != 0)
    {
-      double pnl = LastClosedDealProfit();
+      // v1.20 audit #16: P/L dari SEMUA deal posisi itu (PROFIT +
+      // COMMISSION + SWAP) via POSITION_IDENTIFIER — bukan hanya deal
+      // OUT terakhir (yang bisa jadi deal trade sebelumnya / belum ada).
+      double pnl = PositionCloseProfit(g_openPosId);
       g_dailyPnL += pnl;
       bool tpHit = false;
       if(g_openDir == 1) tpHit = (SymbolInfoDouble(_Symbol, SYMBOL_BID) >= g_openTP - _Point);
@@ -1591,17 +1863,29 @@ void CheckClose()
       // Deal profit is the reliable tie-breaker
       if(pnl > 0) tpHit = true;
       if(pnl < 0) tpHit = false;
+      // v1.20 audit #16: breakeven exit — SL sudah di entry dan P/L
+      // kecil (bukan TP, bukan loss besar) — label BE HIT, bukan SL HIT.
+      bool beHit = (g_beMoved && !tpHit && MathAbs(pnl) <= 0.5 * MathMax(g_openRiskUSC, 1.0));
       g_statClosed++;                    // statistik sesi (nyata — deal yang benar-benar tutup)
       if(g_flatClosed)
       {
          // Flat exit (v1.19): tutup karena jam, BUKAN TP/SL — jangan
          // hitung sebagai win dan jangan tampilkan TP/SL di dashboard.
          g_state = STATE_SCAN;
-         g_lastEvent = StringFormat("CLOSED: FLAT EXIT jam %02d:00 GMT  P/L %.2f USC", g_flatHour, pnl);
+         g_lastEvent = StringFormat("CLOSED: FLAT EXIT jam %02d:00 GMT  P/L %.2f USC", InpFlatHourGMT, pnl);
          Print(g_lastEvent);
-         SendTelegram(StringFormat("EnigmaSMC EA: FLAT EXIT jam %02d:00 GMT\nSymbol: %s\nP/L: %.2f USC\nDaily P/L: %.2f USC\nTrades today: %d",
-                                   g_flatHour, _Symbol, pnl, g_dailyPnL, g_tradesToday));
+         QueueTelegram(StringFormat("EnigmaSMC EA: FLAT EXIT jam %02d:00 GMT\nSymbol: %s\nP/L: %.2f USC\nDaily P/L: %.2f USC\nTrades today: %d",
+                                   InpFlatHourGMT, _Symbol, pnl, g_dailyPnL, g_tradesToday));
          g_flatClosed = false;
+      }
+      else if(beHit)
+      {
+         g_state = STATE_SL;   // tampil sebagai hasil (bukan TP); label event tetap BE HIT
+         g_resultTime = TimeCurrent();
+         g_lastEvent = StringFormat("CLOSED: BE HIT  P/L %.2f USC", pnl);
+         Print(g_lastEvent);
+         QueueTelegram(StringFormat("EnigmaSMC EA: BE HIT\nSymbol: %s\nP/L: %.2f USC\nDaily P/L: %.2f USC\nTrades today: %d",
+                                   _Symbol, pnl, g_dailyPnL, g_tradesToday));
       }
       else
       {
@@ -1610,11 +1894,14 @@ void CheckClose()
          g_resultTime = TimeCurrent();
          g_lastEvent = StringFormat("CLOSED: %s  P/L %.2f USC", tpHit ? "TP HIT" : "SL HIT", pnl);
          Print(g_lastEvent);
-         SendTelegram(StringFormat("EnigmaSMC EA: %s\nSymbol: %s\nP/L: %.2f USC\nDaily P/L: %.2f USC\nTrades today: %d",
+         QueueTelegram(StringFormat("EnigmaSMC EA: %s\nSymbol: %s\nP/L: %.2f USC\nDaily P/L: %.2f USC\nTrades today: %d",
                                    tpHit ? "TP HIT" : "SL HIT", _Symbol, pnl, g_dailyPnL, g_tradesToday));
       }
       g_openTicket = 0;
       g_openDir = 0;
+      g_openPosId = 0;
+      g_beMoved = false;
+      g_openRiskUSC = 0.0;
    }
    wasOpen = isOpen;
 }
@@ -1961,7 +2248,7 @@ string DashboardText()
 void DailyCheck()
 {
    MqlDateTime dt;
-   TimeToStruct(TimeCurrent(), dt);
+   TimeToStruct(GmtNow(), dt);   // v1.20 M2: batas hari pakai jam GMT yang sama dengan sesi/flat
    if(dt.day_of_year != g_currentDay)
    {
       g_currentDay = dt.day_of_year;
@@ -1976,14 +2263,22 @@ void DailyCheck()
       if(g_dailyPnL <= -limitMoney && !g_dailyLimitHit)
       {
          g_dailyLimitHit = true;
-         g_tradingEnabled = false;
+         // v1.20 audit #3: JANGAN matikan g_tradingEnabled di sini —
+         // rollover hanya mereset g_dailyLimitHit, jadi EA mati selamanya
+         // (di tester tidak ada /start). g_dailyLimitHit saja yang
+         // menghentikan entry; rollover besok mengembalikannya.
          g_state = STATE_STOPPED;
          g_lastEvent = StringFormat("DAILY LIMIT: loss %.2f USC (-%.1f%%) — stopped for today",
                                     g_dailyPnL, InpDailyLossPct);
          Print(g_lastEvent);
-         SendTelegram("EnigmaSMC EA: DAILY LIMIT REACHED\nDaily P/L: " +
+         // v1.20 audit #2: posisi terbuka ikut ditutup saat limit kena —
+         // sebelumnya loss mengambang tidak dihitung dan posisi dibiarkan
+         // jalan melewati batas.
+         ulong t;
+         if(HasOwnPosition(t)) CloseOwnPosition("daily limit 3%");
+         QueueTelegram("EnigmaSMC EA: DAILY LIMIT REACHED\nDaily P/L: " +
                       DoubleToString(g_dailyPnL, 2) +
-                      " USC. No more trades today. Open positions are kept.");
+                      " USC. No more trades today. Open positions were closed.");
       }
    }
 }
@@ -1994,8 +2289,22 @@ void DailyCheck()
 int OnInit()
 {
    trade.SetExpertMagicNumber(InpMagic);
+   trade.SetTypeFillingBySymbol(_Symbol);   // v1.20 audit #7: filling mode broker (bukan default FOK)
+   // v1.20 audit #1 (KRITIS): array harga HARUS series — CopyRates ke
+   // array non-series menaruh bar TERTUA di indeks 0, padahal seluruh
+   // kode mengasumsikan [0]=bar berjalan, [1]=bar tertutup terakhir.
+   ArraySetAsSeries(g_m15, true);
+   ArraySetAsSeries(g_h1, true);
    // Mode awal dari input (tidak valid → intraday, default aman).
-   g_mode = IsValidMode(InpDefaultMode) ? InpDefaultMode : "intraday";
+   // v1.20 audit #17: case-insensitive + Print saat fallback (sebelumnya
+   // "Scalping" jatuh diam-diam ke intraday tanpa jejak).
+   string m0 = StringToLower(InpDefaultMode);
+   if(IsValidMode(m0)) g_mode = m0;
+   else
+   {
+      Print("InpDefaultMode '", InpDefaultMode, "' tidak valid — fallback ke intraday");
+      g_mode = "intraday";
+   }
    SetModeParams(g_mode);
    if(!RecreateIndicators())
    {
@@ -2003,16 +2312,33 @@ int OnInit()
       return INIT_FAILED;
    }
    MqlDateTime dt;
-   TimeToStruct(TimeCurrent(), dt);
+   TimeToStruct(GmtNow(), dt);   // v1.20 M2: batas hari pakai jam GMT yang sama dengan sesi/flat
    g_currentDay = dt.day_of_year;
    g_dayStartEquity = AccountInfoDouble(ACCOUNT_EQUITY);
    EventSetTimer(InpTelegramPollSec);
    CreateDashboard();
    g_tradingEnabled = InpStartEnabled;   // false by default: safe, waits for Telegram /start
    g_state = g_tradingEnabled ? STATE_SCAN : STATE_STOPPED;
+   // v1.20 audit #16: pulihkan state posisi terbuka bila EA restart
+   // saat posisi masih jalan — supaya penutupannya tetap tercatat di
+   // g_dailyPnL (sebelumnya g_openTicket = 0 → close pasca-restart hilang).
+   ulong rt;
+   if(HasOwnPosition(rt))
+   {
+      g_openTicket = rt;
+      g_openDir = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? 1 : -1;
+      g_openEntry = PositionGetDouble(POSITION_PRICE_OPEN);
+      g_openSL = PositionGetDouble(POSITION_SL);
+      g_openTP = PositionGetDouble(POSITION_TP);
+      g_openPosId = (ulong)PositionGetInteger(POSITION_IDENTIFIER);
+      g_beMoved = (g_openDir == 1) ? (g_openSL >= g_openEntry - _Point * 0.5)
+                                   : (g_openSL <= g_openEntry + _Point * 0.5);
+      g_state = STATE_ENTRY;
+      Print("Posisi terbuka dipulihkan setelah restart: ticket ", rt, " dir ", g_openDir);
+   }
    g_lastEvent = g_tradingEnabled ? "EA loaded — trading ENABLED (InpStartEnabled)"
                                   : "EA loaded — send /start in Telegram to enable trading";
-   Print("EnigmaSMC_EA v1.19 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
+   Print("EnigmaSMC_EA v1.20 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
          " (", ModeDesc(g_mode), "). Trading starts ",
          g_tradingEnabled ? "ENABLED." : "STOPPED; use Telegram /start.");
    if(TelegramEnabled())
@@ -2041,13 +2367,16 @@ void OnDeinit(const int reason)
 
 void OnTick()
 {
-   if(!RefreshData()) { UpdateDashboard(); return; }
+   // v1.20 audit #5: yang tidak butuh data market jalan DULU — rollover
+   // hari, close, breakeven, dan flat exit tidak boleh ikut terlewat
+   // bila RefreshData() gagal (handle belum siap / data belum sinkron).
    DailyCheck();
-   ComputeScores();
-   TrackSetup();   // re-validate setup on the latest closed bar
    CheckClose();
    ManagePosition();
    ManageFlatRule();   // v1.19 — tutup posisi di jam GMT (bila ON)
+   if(!RefreshData()) { UpdateDashboard(); return; }
+   ComputeScores();
+   TrackSetup();   // re-validate setup on the latest closed bar
    // Pipeline state for the dashboard (logged on every transition)
    ulong t;
    EnigmaState newState;
@@ -2089,6 +2418,7 @@ void OnTimer()
       SendHeartbeat();
       PollBridgeCommand();
    }
+   FlushTelegramQueue();   // v1.20: kirim antrean Telegram dari jalur OnTick
    UpdateDashboard();
 }
 //+------------------------------------------------------------------+
