@@ -1,4 +1,4 @@
-# EnigmaSMC EA v1.18 — SUPER (SMC + Supply & Demand)
+# EnigmaSMC EA v1.19 — SUPER (SMC + Supply & Demand + JPN225 ideas)
 
 Smart Money Concept + Supply & Demand + Volume Profile EA for a **$10 cent account** (balance ≈ 1,000 USC), controlled from Telegram, with an on-chart dashboard.
 
@@ -6,23 +6,25 @@ Smart Money Concept + Supply & Demand + Volume Profile EA for a **$10 cent accou
 
 ## What it does
 
-- **Timeframes (per mode, v1.12 — tidak berubah di v1.13):** Intraday (default) = H1 bias, M15 entries; Scalping = M15 bias, M5 entries; Swing = H4 bias, H1 entries. Attach it to any chart — it trades that chart's symbol (`_Symbol`), so it works on EURUSD and XAUUSD. All distances use ATR/points, never hard-coded pip values (gold would break otherwise). Mode dipilih manual di website (/ea) dan dikirim ke EA lewat bridge — 1 mode per member, berlaku untuk semua instance EA-nya.
-- **Modes (v1.12) — parameter per mode** (logika SMC + semua guard tetap sama di semua mode):
+- **Timeframes (per mode, v1.12 — tidak berubah di v1.13):** Intraday (default) = H1 bias, M15 entries; Scalping = M15 bias, M5 entries. Attach it to any chart — it trades that chart's symbol (`_Symbol`), so it works on EURUSD and XAUUSD. All distances use ATR/points, never hard-coded pip values (gold would break otherwise). Mode dipilih manual di website (/ea) dan dikirim ke EA lewat bridge — 1 mode per member, berlaku untuk semua instance EA-nya.
+- **Modes (v1.12, jadi 2 mode di v1.19) — parameter per mode** (logika SMC + semua guard tetap sama di semua mode):
 
   | Mode | Bias + entry | SL | TP | Breakeven | Maks trade/hari |
   |---|---|---|---|---|---|
   | Intraday (default = v1.11) | H1 + M15 | 1.5× ATR (cap 3×) | SL × 1.5R | +1R | 3 |
   | Scalping | M15 + M5 | 0.7× ATR (cap 1.5×) | 1.0× ATR (= SL × 1.43R) | +0.7R | 10 |
-  | Swing | H4 + H1 | 1.0× ATR (cap 3×) | SL × 2.5R | +1R | 2 |
+
+  **Swing DITUNDA (v1.19, permintaan user 2026-12-04):** EA hanya punya 2 mode — Scalping + Intraday. Mode Swing (bias H4 + entry H1, SL 1.0× ATR, TP 2.5R, maks 2 trade/hari) dihapus dari tabel mode, validasi mode, dan picker website. Perintah bridge `{"action":"mode","mode":"swing"}` diabaikan + dicatat di log Experts (mode aktif tidak berubah, EA tidak crash). Swing bisa kembali nanti kalau user minta.
 
   SL selalu dilebarkan oleh struktur (sweep/order block) bila itu lebih lebar, sampai cap. Mode awal saat EA dipasang diatur input `InpDefaultMode` (default `intraday`); ganti mode dari website kapan saja — EA menerapkannya saat polling berikutnya (maks ~30 detik), membuang setup lama dari timeframe sebelumnya, dan memberitahu lewat Telegram. **Catatan jujur:** brief awal menulis intraday "SL 1×ATR", tapi kode v1.11 memakai SL dasar 1.5×ATR — v1.12 mempertahankan 1.5×ATR untuk intraday supaya perilaku default identik dengan v1.11.
 - **Strategy (confluence score, 8 points):** Bias (EMA50, timeframe mode) +1, BOS/CHoCH +1, liquidity sweep +1, order-block retest +1, FVG +1, volume confirmation +1, Volume Profile POC/Value Area confluence +1, **fresh Supply & Demand zone +1**. **Enter only at score ≥ 6/8, in the bias direction.** Long and short are symmetric.
 - **Supply & Demand (v1.13) — kualitas di atas kuantitas:** zona demand = rally-base-rally, zona supply = drop-base-drop, dihitung dari bar tertutup saja (no repaint). Base = 3 bar rapat (range ≤ 0.6× ATR); bar rally menembus base dan harga menjauh ≥ 1.0× ATR. Zona SEGAR = harga belum pernah kembali ke zona sejak terbentuk (belum dites). **+1 skor** bila entry di dalam zona segar searah; **VETO** — setup gugur bila ada zona segar lawan di antara entry dan TP (long ke supply segar, short ke demand segar). Tujuannya: lebih sedikit entry, tapi yang masuk lebih berkualitas — memotong reversal yang kena SL. Order Block yang sudah ada TIDAK diduplikasi (OB adalah bentuk S&D versi SMC). Bila S&D dimatikan (`InpUseSupplyDemand=false`), skor kembali /7 dan ambang 5 — sama persis seperti v1.12.
-- **Risk:** target 1% of balance per trade, lot computed from SL distance, min 0.01 / max 0.05 lots on cent. SL = structure beyond the sweep/order block, or the mode's SL-ATR multiple (intraday 1.5×, scalping 0.7×, swing 1.0×), whichever is wider, capped at the mode's cap. TP = mode's multiple of risk (intraday 1.5R, scalping 1.0× ATR, swing 2.5R). Optional breakeven at +R of the mode. Max 1 open position per symbol, max trades/day per mode (intraday 3, scalping 10, swing 2), daily loss limit 3% of equity — the EA stops for the day and tells you on Telegram. **No martingale, no grid, no hedging, no averaging down.**
+- **Risk:** target 1% of balance per trade, lot computed from SL distance, min 0.01 / max 0.05 lots on cent. SL = structure beyond the sweep/order block, or the mode's SL-ATR multiple (intraday 1.5×, scalping 0.7×), whichever is wider, capped at the mode's cap. TP = mode's multiple of risk (intraday 1.5R, scalping 1.0× ATR). Optional breakeven at +R of the mode. Max 1 open position per symbol, max trades/day per mode (intraday 3, scalping 10), daily loss limit 3% of equity — the EA stops for the day and tells you on Telegram. **No martingale, no grid, no hedging, no averaging down.**
 - **Filters:** max spread, London/New York session hours (GMT, configurable). **Plus adaptive filters (v1.10):** ADX (timeframe bias) — skip kalau pasar ranging/choppy (ADX < 20); ATR vs rata-ratanya — skip kalau pasar terlalu mati (ATR < 0,6× rata-rata) atau meledak (ATR > 1,8× rata-rata); **veto bias** — setup yang melawan bias tidak pernah lolos, berapa pun skornya; **no-chase** — skip kalau harga sudah lari > 0,5 ATR dari close bar sinyal; dan setup harus **re-validasi di bar tertutup terakhir** — sinyal dari bar lama yang sudah tidak valid tidak bisa di-entry. Setiap penolakan entry ditulis alasannya di dashboard ("SKIP: ...") dan di log Experts, jadi lu tahu kenapa EA diam. No news API is used, and the EA evaluates on every tick but only ever uses closed bars for signals.
 - **Telegram:** `/start` enables trading, `/stop` disables new entries (open positions are kept and still managed), `/status` sends a dashboard snapshot, `/close` closes the EA's open position. It messages you on start/stop, setup found, entry, TP hit, SL hit, and daily-limit reached. It only manages its own trades (magic number `20261123`).
 - **Dashboard (panel TW-style, v1.18 — jarak dilebarin lagi + label " :" + spread pips + BUY/SELL):** panel slate terang di kiri atas chart (380×758 px, warna `C'30,41,59'` — jelas lebih terang dari chart hitam — + border `C'100,116,139'`, semua objek ber-prefix `ENIGMA_DASH_*`, dihapus saat EA dilepas): header emas `E.C.T Engine V3` (font 10 **bold** `"Arial Bold"`), sub-header `<symbol> · <mode> (<bias>/<entry>)` (font 9), badge `TRADING ON` (hijau) / `TRADING OFF` (merah, font 9 **bold**), lalu 5 strip section biru gaya TW SNIPER HUNTER V2 (font 9 **bold**) — **STATUS** (State, Bias, Score sisi aktif saja), **ACCOUNT** (Balance, Equity, Free Margin, Floating P/L, Daily P/L), **TRADING** (Position, Trades Today x/max, Spread), **STATISTICS (SESSION)** (Total Trades, Wins, Win Rate — dihitung nyata dari deal yang tutup sejak EA dipasang, reset saat EA di-restart), **LAST EVENT** (2 baris) — plus baris pipeline di bawah (`ANALISA>EKSEKUSI>ENTRY>TP`, tahap aktif dalam `[brackets]`). Grid 2 kolom (label kiri | nilai kanan, font 8, jarak baris 30 px, nilai di x=180 — label panjang tidak nempel nilai; jarak vertikal dilebarin — header Y=10, sub Y=42, badge Y=68, strip pertama Y=102, celah antar-section +6 px vs v1.17 — supaya tidak ada teks yang kehimpit baris di atasnya walau di RDP display scaling ~200%, dihitung dengan model tinggi teks = font × 2,0 dan lebar kapital/angka 12 px/karakter di font 8); semua label pakai pemisah " :" (`Balance :`, `Spread :`, dst — sama di teks `/status` Telegram); nilai dipendekin (Score sisi aktif saja — tampil **BUY 5/8 / SELL 2/8**, bukan LONG/SHORT — Bias tanpa suffix, Balance tanpa USD, event max 30 karakter/baris); Spread tampil **live dalam pips** (`Melebar %.1f pips` — pip = 10 point di simbol 3/5 digit, jadi 6 pts EURUSD = 0.6 pips; bukan angka hardcode); angka P/L hijau/merah. Posisi panel diatur input `InpDashX` / `InpDashY` (default 6/6). Semua nilai nyata dari state EA/akun; nilai hanya ditulis ulang bila berubah (snapshot string — hemat CPU, tanpa flicker). `CreateDashboard()` selalu hapus dulu semua objek lama, jadi geometri v1.17/v1.16/v1.15/v1.14/v1.13 tidak pernah tertinggal. Teks `/status` di Telegram tetap ada (fungsi `DashboardText()` — label " :" dan BUY/SELL yang sama).
 - **v1.18 = v1.17 trading logic unchanged — dashboard spacing/labels/spread-format change only.** Logika SMC + S&D, skor /8 ambang 6 (/7 ambang 5 bila S&D off), veto zona lawan, tabel mode, dan semua guard SAMA PERSIS dengan v1.13/v1.14/v1.15/v1.16/v1.17 — jadi hasil backtest v1.18 IDENTIK dengan v1.13/v1.14/v1.15/v1.16/v1.17, dan perbandingan v1.12-vs-v1.13 tetap berlaku (tes v1.18 di periode yang sama).
+- **v1.19 — ide JPN225 (default OFF) + hanya 2 mode.** Dua fitur baru dari studi JPN225 Quiet Drift (MQL5 Code Base, gratis — laporan studi: `~/workspace/ea-study/jpn225/STUDY-ID.md`), **keduanya default MATI (`false`)**, jadi v1.19 dengan input default trading PERSIS seperti v1.18 (nol regresi). Dashboard v1.18 TIDAK disentuh. (1) **Filter volume sepi** — `InpUseQuietVolume` (default `false`), `InpRelVolumeMax = 0.6`, `InpRelVolumeDays = 20`, `InpRelVolumeMinDays = 7`: entry hanya bila tick volume bar sinyal < 60% dari rata-rata tick volume DI JAM YANG SAMA selama 20 hari trading sebelumnya (satu bar per hari, akhir pekan/libur dilewati); kalau data kurang dari 7 hari → tidak ada trade. Dihitung dari bar tertutup saja (no repaint), di timeframe entry, cache per bar baru — murah di Strategy Tester. Tick volume BERGANTUNG feed broker — ambang 0,6 di Exness cent harus divalidasi ulang lewat backtest, bukan angka universal. (2) **Flat exit per jam** — `InpUseFlatHour` (default `false`), `InpFlatHourGMT = 20`: tutup semua posisi terbuka saat jam GMT mencapai 20:00 (default = akhir sesi London+NY), dicek tiap tick, pakai `TimeGMT()` agar konsisten dengan `SessionOK()`. **Jam adalah GMT** — sesuaikan bila server broker beda zona waktu. Flat close dicatat sebagai `FLAT EXIT` (bukan TP/SL) di Last Event + Telegram, dan tidak dihitung sebagai win di statistik sesi. **Mode Swing dihapus di v1.19** (ditunda atas permintaan user) — EA hanya Scalping + Intraday; perintah bridge mode "swing" diabaikan + dicatat di log. **Jujur:** kedua ide ini hipotesis yang harus dibuktikan backtest — backtest ≠ profit masa depan.
 
 ## Pipeline ANALISA > EKSEKUSI > ENTRY > TP (v1.13)
 
@@ -75,6 +77,15 @@ Before funding, verify: (1) which Exness entity your account is under and its re
 2. Compile **v1.18** (F7), backtest periode **yang sama persis** (simbol, tanggal, model *Every tick based on real ticks*, deposit sama) dengan `InpUseSupplyDemand = true` (default). v1.18 = v1.17 logika tradingnya (sama dengan v1.13) — jadi ini sekaligus tes v1.13.
 3. Bandingkan keempat angka itu. v1.18 "menang" bila profit factor naik dan/atau max drawdown turun dengan total trade yang tidak anjlok — lebih sedikit trade tapi lebih berkualitas adalah hasil yang diharapkan (kualitas di atas kuantitas). Kalau v1.18 lebih buruk, jangan dipakai — laporkan angkanya, nanti diperbaiki.
 
+### Membandingkan v1.19 (ide JPN225) vs baseline v1.18
+
+**Aturan emas: satu variabel dalam satu waktu.** v1.19 dengan kedua fitur OFF = v1.18 persis, jadi baseline-nya adalah angka v1.18 di atas (periode Jun–Des 2026, simbol dan deposit yang sama).
+
+1. **Filter volume sepi saja:** compile v1.19 (F7), backtest EURUSD + XAUUSD mode Intraday, periode Jun–Des 2026, dengan `InpUseQuietVolume = true` (yang lain default). Catat keempat angka + jumlah trade.
+2. **Flat exit saja:** backtest yang sama dengan `InpUseFlatHour = true`, `InpFlatHourGMT = 20` (volume sepi OFF). Catat keempat angka + **berapa trade yang ditutup FLAT EXIT vs TP/SL** (lihat tab Results/Journal + Last Event) + perkiraan swap yang dihemat.
+3. **Out-of-sample:** ulangi tes yang lolos di atas pada periode **Jan–Mei 2026** (belum pernah dipakai untuk mengembangkan EA). Ide yang hanya bagus di Jun–Des tapi jelek di Jan–Mei = overfit, jangan dipakai.
+4. **Keputusan:** ide "menang" bila profit factor naik dan/atau max drawdown turun **tanpa jumlah trade anjlok** (filter yang membunuh 80% trade bukan perbaikan). Hanya ide yang menang di kedua periode yang dipertahankan ON. Kalau keduanya kalah, tetap pakai v1.19 dengan keduanya OFF (= v1.18) — tidak ada ruginya.
+
 > Note: the EA was written and reviewed without an MT5 terminal available, so it has **not been compiled or backtested here**. Compile it in MetaEditor first; if MetaEditor reports an error, do not trade with it — report the error back and it will be fixed.
 
 ## Inputs
@@ -90,8 +101,14 @@ Before funding, verify: (1) which Exness entity your account is under and its re
 | InpMinLot / InpMaxLot | 0.01 / 0.05 | Lot clamp for cent account |
 | InpMagic | 20261123 | Magic number — EA manages only its own trades |
 | InpDailyLossPct | 3.0 | Daily loss limit % of equity |
-| InpUseBreakeven | true | Move SL to entry at +R (per mode: +1R intraday/swing, +0.7R scalping) |
-| InpDefaultMode | "intraday" | Mode saat EA pertama dipasang: "scalping" \| "intraday" \| "swing" |
+| InpUseBreakeven | true | Move SL to entry at +R (per mode: +1R intraday, +0.7R scalping) |
+| InpDefaultMode | "intraday" | Mode saat EA pertama dipasang: "scalping" \| "intraday" (v1.19: Swing ditunda) |
+| InpUseQuietVolume | false | Filter volume sepi ON/OFF (v1.19, ide JPN225) — entry hanya bila RelVolume < InpRelVolumeMax |
+| InpRelVolumeMax | 0.6 | Volume bar / normal jam yang sama: harus DI BAWAH |
+| InpRelVolumeDays | 20 | Hari trading untuk baseline volume |
+| InpRelVolumeMinDays | 7 | Minimal hari data, kalau kurang -> tidak ada trade |
+| InpUseFlatHour | false | Tutup semua posisi di jam tertentu (GMT) ON/OFF (v1.19, ide JPN225) |
+| InpFlatHourGMT | 20 | Jam tutup (GMT) — default = akhir sesi London+NY (0-23) |
 | InpMinScore | 5 | Minimum confluence score (of 7; +1 bila S&D aktif → ambang efektif 6/8) |
 | InpUseSupplyDemand | true | Supply & Demand ON/OFF (v1.13) — zona segar +1 skor, veto zona lawan; false = perilaku v1.12 persis |
 | InpZoneBaseATR | 0.6 | Maks range base 3 bar (x ATR entry-TF) — base harus kecil/rapat |
@@ -133,10 +150,10 @@ jembatan ini bekerja sebaliknya: **EA yang menjangkau keluar** ke website.
    `GET {InpBridgeUrl}/api/ea/command` (header yang sama). Perintah yang
    tersedia: `start` (aktifkan trading), `stop` (berhenti buka entry baru,
    posisi terbuka tetap dikelola), `close` (tutup posisi terbuka), dan `mode`
-   (`{"action":"mode","mode":"scalping"|"intraday"|"swing"}` — ganti mode
+   (`{"action":"mode","mode":"scalping"|"intraday"}` — ganti mode
    trading; 1 mode per member, berlaku untuk semua instance EA-nya; EA
    membuang setup lama dari timeframe sebelumnya dan memberitahu lewat
-   Telegram). Perintah dieksekusi lewat jalur yang sama dengan perintah Telegram (`/start`, `/stop`,
+   Telegram; **v1.19: perintah mode "swing" diabaikan + dicatat di log** — Swing ditunda). Perintah dieksekusi lewat jalur yang sama dengan perintah Telegram (`/start`, `/stop`,
    `/close`), jadi perilakunya identik. Satu perintah hanya dieksekusi sekali.
 3. **Website** — status EA tampil live di halaman `/ea` (panel Kontrol EA),
    di divisi EA pada Kantor AI (`/kantor-ai`), dan di `/robot`. Member VIP

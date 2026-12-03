@@ -1,6 +1,6 @@
 //+------------------------------------------------------------------+
 //|                                              EnigmaSMC_EA.mq5    |
-//|  EnigmaSMC EA v1.18 — SUPER (SMC + Supply & Demand)               |
+//|  EnigmaSMC EA v1.19 — SUPER (SMC + Supply & Demand + JPN225 ideas)  |
 //|  Smart Money Concept + Supply & Demand + Volume Profile EA (MT5)  |
 //|  Cent account $10 (= 1,000 USC). Telegram controlled.             |
 //|                                                                    |
@@ -49,8 +49,10 @@
 //|      breakeven +1R, maks 3 trade/hari.                               |
 //|    scalping: bias M15 + entry M5, SL 0.7xATR (cap 1.5xATR),         |
 //|      TP 1.0xATR (= SL x 1.43R), breakeven +0.7R, maks 10/hari.       |
-//|    swing: bias H4 + entry H1, SL 1.0xATR (cap 3xATR),                |
-//|      TP = SL x 2.5R (2.5xATR), breakeven +1R, maks 2 trade/hari.     |
+//|  SWING DITUNDA (v1.19, permintaan user 2026-12-04): EA hanya punya  |
+//|  2 mode — Scalping + Intraday. Perintah bridge mode "swing"         |
+//|  diabaikan + dicatat di log (mode aktif tidak berubah). Swing bisa  |
+//|  kembali nanti kalau user minta.                                     |
 //|  CATATAN JUJUR: brief awal menulis intraday "SL 1xATR", tapi kode    |
 //|  v1.11 memakai SL dasar 1.5xATR — v1.12 MEMPERTAHANKAN 1.5xATR       |
 //|  untuk intraday supaya perilaku default IDENTIK dengan v1.11.        |
@@ -69,6 +71,26 @@
 //|   menembus zona itu dulu sebelum TP. Order Block yang sudah ada      |
 //|   TIDAK diduplikasi: OB adalah bentuk S&D versi SMC; S&D di sini    |
 //|   menambah zona fresh + veto, bukan OB kedua.                        |
+//|  JPN225 IDEAS (v1.19) — filter volume sepi + flat exit per jam:     |
+//|   Ide dari studi JPN225 Quiet Drift (MQL5 Code Base, gratis, baca   |
+//|   ~/workspace/ea-study/jpn225/STUDY-ID.md). KEDUA fitur default     |
+//|   MATI (false) — v1.19 dengan input default trading PERSIS seperti  |
+//|   v1.18 (nol regresi). Nyalakan satu-satu saat backtest untuk        |
+//|   mengukur efeknya (lihat README).                                  |
+//|   (1) Filter volume sepi: tick volume bar sinyal < 60% dari         |
+//|   rata-rata tick volume DI JAM YANG SAMA selama 20 hari trading      |
+//|   sebelumnya (min 7 hari data, kalau kurang -> tidak ada trade).     |
+//|   Dihitung dari BAR TERTUTUP saja (no repaint), di timeframe        |
+//|   entry, cache per bar baru — murah di Strategy Tester. Tick        |
+//|   volume BERGANTUNG feed broker — ambang 0,6 di Exness cent harus   |
+//|   divalidasi ulang lewat backtest, bukan angka universal.           |
+//|   (2) Flat exit per jam: tutup semua posisi saat jam GMT mencapai   |
+//|   InpFlatHourGMT (default 20 = akhir sesi London+NY). Dicek tiap   |
+//|   tick, pakai TimeGMT() agar konsisten dengan SessionOK(). JAM      |
+//|   ADALAH GMT — sesuaikan bila server broker beda zona waktu.       |
+//|   Flat close dicatat sebagai "FLAT EXIT" (bukan TP/SL) di Last      |
+//|   Event + statistik sesi. v1.19 default OFF = logika trading       |
+//|   v1.18 persis — backtest baseline v1.18 tetap berlaku.             |
 //|  DASHBOARD v1.18 — jarak vertikal dilebarin lagi + label " :" +    |
 //|   spread pips + BUY/SELL, logika trading TIDAK berubah: header      |
 //|   Y=10, sub Y=42, badge Y=68, strip pertama Y=102, baris 30px,     |
@@ -87,7 +109,7 @@
 //|   tetap berlaku (tes v1.18 di periode yang sama).                   |
 //+------------------------------------------------------------------+
 #property copyright "EnigmaSMC_EA — paper/demo first, no profit promise"
-#property version   "1.18"
+#property version   "1.19"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -116,7 +138,7 @@ input bool   InpUseBreakeven    = true;        // Move SL to breakeven at +g_beR
 //   Parameter RR / maks trade/hari / SL-ATR / breakeven TIDAK lagi input
 //   terpisah — semuanya diatur tabel mode (lihat header). Intraday =
 //   nilai v1.11 persis (RR 1.5, maks 3/hari).
-input string InpDefaultMode     = "intraday";  // Mode saat EA pertama dipasang: "scalping" | "intraday" | "swing"
+input string InpDefaultMode     = "intraday";  // Mode saat EA pertama dipasang: "scalping" | "intraday"
 //--- inputs: strategy
 input int    InpMinScore        = 5;           // Minimum confluence score to enter (of 7; +1 bila S&D aktif → ambang efektif 6/8)
 input int    InpATRPeriod       = 14;          // ATR period (entry TF)
@@ -131,6 +153,17 @@ input double InpZoneBaseATR     = 0.6;         // Maks range base 3 bar (x ATR e
 input double InpMinZoneStrength = 1.0;         // Min gerakan menjauh dari zona (x ATR) — zona harus kuat
 input int    InpZoneLookback    = 60;          // Bar ke belakang untuk mencari zona (bar tertutup)
 input double InpZoneTolATR      = 0.2;         // Toleransi harga di dalam zona (x ATR) untuk +1 skor
+//--- inputs: JPN225 ideas (v1.19 — filter volume sepi + flat exit per jam)
+//   Default MATI (false) — v1.19 dengan input default trading PERSIS
+//   seperti v1.18 (nol regresi). Nyalakan satu-satu saat backtest
+//   untuk mengukur efeknya (lihat README). Jam flat exit adalah GMT,
+//   sama seperti SessionOK() — sesuaikan bila server broker beda zona.
+input bool   InpUseQuietVolume  = false;       // Filter volume sepi ON/OFF (JPN225)
+input double InpRelVolumeMax    = 0.6;         // Volume bar / normal jam yang sama: harus DI BAWAH
+input int    InpRelVolumeDays   = 20;          // Hari trading untuk baseline volume
+input int    InpRelVolumeMinDays = 7;          // Minimal hari data, kalau kurang -> tidak ada trade
+input bool   InpUseFlatHour     = false;       // Tutup semua posisi di jam tertentu (GMT) ON/OFF
+input int    InpFlatHourGMT     = 20;          // Jam tutup (GMT) — default = akhir sesi London+NY (0-23)
 //--- inputs: filters
 input int    InpMaxSpreadPoints = 30;          // Max spread in points (0 = no limit)
 input bool   InpUseSession      = true;        // Trade only in session hours
@@ -205,7 +238,7 @@ datetime g_lastBridgeBeat = 0;    // last heartbeat sent to the website (bridge)
 //   tapi isinya mengikuti mode aktif: g_m15[] = bar timeframe ENTRY
 //   (M5/M15/H1), g_h1[] = bar timeframe BIAS (M15/H1/H4). Jangan baca
 //   nama variabel sebagai timeframe literal.
-string   g_mode = "intraday";     // mode aktif EA ini ("scalping"|"intraday"|"swing")
+string   g_mode = "intraday";     // mode aktif EA ini ("scalping"|"intraday")
 ENUM_TIMEFRAMES g_tfBias  = PERIOD_H1;   // timeframe bias (per mode)
 ENUM_TIMEFRAMES g_tfEntry = PERIOD_M15;  // timeframe entry/struktur (per mode)
 double   g_slAtrMult = 1.5;       // SL dasar (x ATR entry-TF)
@@ -227,6 +260,11 @@ double   g_sdSupLow[MAX_SD_ZONES];
 double   g_sdSupStr[MAX_SD_ZONES];
 int      g_sdSupCount = 0;
 datetime g_sdScanBarTime = 0;         // waktu bar tertutup terakhir saat scan zona
+//--- JPN225 ideas runtime (v1.19 — cache volume sepi + status flat exit)
+datetime g_qvBarTime = 0;              // waktu bar tertutup terakhir saat RelVolume dihitung
+double   g_qvRelVol = -1.0;            // RelVolume terakhir (cache, -1 = data kurang)
+bool     g_flatClosed = false;         // true bila posisi terakhir ditutup flat exit
+int      g_flatHour = -1;              // jam GMT saat flat exit terjadi
 
 //+------------------------------------------------------------------+
 //| Helpers                                                          |
@@ -425,20 +463,20 @@ string TfText(ENUM_TIMEFRAMES tf)
 
 bool IsValidMode(const string mode)
 {
-   return (mode == "scalping" || mode == "intraday" || mode == "swing");
+   // v1.19: hanya 2 mode — Scalping + Intraday. Swing DITUNDA
+   // (permintaan user 2026-12-04), bisa kembali nanti.
+   return (mode == "scalping" || mode == "intraday");
 }
 
 string ModeLabel(const string mode)
 {
    if(mode == "scalping") return "Scalping";
-   if(mode == "swing")    return "Swing";
    return "Intraday";
 }
 
 string ModeDesc(const string mode)
 {
    if(mode == "scalping") return "Bias M15 + entry M5 · SL 0.7xATR / TP 1.0xATR · maks 10 trade/hari";
-   if(mode == "swing")    return "Bias H4 + entry H1 · SL 1.0xATR / TP 2.5xATR · maks 2 trade/hari";
    return "Bias H1 + entry M15 · SL 1.5xATR / TP 1.5R · maks 3 trade/hari";
 }
 
@@ -450,11 +488,6 @@ void SetModeParams(const string mode)
    {
       g_tfBias = PERIOD_M15; g_tfEntry = PERIOD_M5;
       g_slAtrMult = 0.7; g_slAtrCap = 1.5; g_rrMult = 1.43; g_beR = 0.7; g_maxTrades = 10;
-   }
-   else if(mode == "swing")
-   {
-      g_tfBias = PERIOD_H4; g_tfEntry = PERIOD_H1;
-      g_slAtrMult = 1.0; g_slAtrCap = 3.0; g_rrMult = 2.5; g_beR = 1.0; g_maxTrades = 2;
    }
    else // "intraday" — nilai v1.11 persis
    {
@@ -521,6 +554,13 @@ void ApplyMode(const string mode)
 // Perintah mode dari bridge website (GET /api/ea/command).
 void ApplyModeCommand(const string mode)
 {
+   if(mode == "swing")
+   {
+      // Swing DITUNDA (v1.19, permintaan user) — hanya Scalping +
+      // Intraday. Perintah swing diabaikan, mode aktif tidak berubah.
+      Print("Bridge command mode 'swing' diabaikan — Swing ditunda (v1.19), hanya Scalping/Intraday.");
+      return;
+   }
    if(!IsValidMode(mode))
    {
       Print("Bridge command mode tidak valid (diabaikan): ", mode);
@@ -591,7 +631,7 @@ void SendHeartbeat()
          DoubleToString(lcLot, 2), DoubleToString(lcProfit, 2), (long)lcTime);
    }
    string json = StringFormat(
-      "{\"magic\":%I64u,\"version\":\"1.18\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
+      "{\"magic\":%I64u,\"version\":\"1.19\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
       "\"balance\":%s,\"equity\":%s,\"margin\":%s,\"freeMargin\":%s,\"marginLevel\":%s,\"floatingPnL\":%s,"
       "\"tradesToday\":%d,\"dailyPnL\":%s,\"lastClosedPnL\":%s,"
       "\"lastEvent\":\"%s\",\"reportedAt\":\"%s\",\"position\":%s,\"lastClosed\":%s}",
@@ -696,7 +736,7 @@ double H1EMA()
 {
    double buf[];
    if(CopyBuffer(hEMA, 0, 1, 1, buf) != 1) return 0.0;
-   return buf[0];   // EMA bias-TF (mode: H1 intraday / M15 scalping / H4 swing)
+   return buf[0];   // EMA bias-TF (mode: H1 intraday / M15 scalping)
 }
 
 // Most recent swing high/low over closed entry-TF bars (fractal, 2 bars each side)
@@ -1180,6 +1220,65 @@ bool ChaseOK(const int dir)
    return (dist <= InpMaxChaseATR * g_atr);
 }
 
+//+------------------------------------------------------------------+
+//| JPN225 idea 1 (v1.19) — quiet-volume filter                      |
+//+------------------------------------------------------------------+
+// RelVolume bar tertutup terakhir (indeks 1, timeframe entry) =
+// tick volume bar / rata-rata tick volume DI JAM YANG SAMA selama
+// InpRelVolumeDays hari trading sebelumnya (satu bar per hari, akhir
+// pekan/libur dilewati — seperti TodBaselineScan JPN225). Mengembalikan
+// -1.0 bila data kurang dari InpRelVolumeMinDays hari.
+// Semua dari BAR TERTUTUP saja (no repaint). Tick volume bergantung
+// feed broker — ambang 0,6 harus divalidasi ulang lewat backtest.
+double RelVolumeEntry()
+{
+   int secPerBar = (int)PeriodSeconds(g_tfEntry);
+   if(secPerBar <= 0) return -1.0;
+   int barsPerDay = 86400 / secPerBar;
+   int need = (int)(InpRelVolumeDays * barsPerDay * 1.5) + 10;
+   if(need > 20000) need = 20000;
+   MqlRates bars[];
+   int n = CopyRates(_Symbol, g_tfEntry, 0, need, bars);
+   if(n < 10) return -1.0;
+   // Bar tertutup terakhir = indeks 1; jam+menitnya jadi patokan.
+   MqlDateTime ref;
+   TimeToStruct(bars[1].time, ref);
+   int lastDay = ref.day_of_year;
+   long volSum = 0;
+   int days = 0;
+   for(int i = 2; i < n && days < InpRelVolumeDays; i++)
+   {
+      MqlDateTime d;
+      TimeToStruct(bars[i].time, d);
+      if(d.day_of_year == lastDay) continue;   // satu bar per hari
+      if(d.hour != ref.hour || d.min != ref.min) continue;
+      lastDay = d.day_of_year;
+      volSum += bars[i].tick_volume;
+      days++;
+   }
+   if(days < InpRelVolumeMinDays) return -1.0;
+   double avg = (double)volSum / days;
+   if(avg <= 0) return -1.0;
+   return (double)bars[1].tick_volume / avg;
+}
+
+// Gate volume sepi: entry hanya bila RelVolume < InpRelVolumeMax.
+// Dihitung ulang HANYA saat bar tertutup baru muncul (cache g_qvRelVol)
+// supaya murah di Strategy Tester "every tick".
+// Bila data kurang dari MinDays -> false (tidak ada trade, aman).
+bool QuietVolumeOK()
+{
+   if(!InpUseQuietVolume) return true;
+   if(InpRelVolumeMax <= 0) return true;   // ambang tidak valid -> filter mati
+   if(g_qvBarTime != g_m15[1].time)
+   {
+      g_qvRelVol = RelVolumeEntry();
+      g_qvBarTime = g_m15[1].time;
+   }
+   if(g_qvRelVol < 0) return false;   // data kurang
+   return (g_qvRelVol < InpRelVolumeMax);
+}
+
 // Block reason: shown on the dashboard + Experts log, printed only
 // when the reason CHANGES (so a blocked day does not spam the log).
 void SetBlockReason(const string reason)
@@ -1321,6 +1420,18 @@ void TryEntry()
                                   dist / g_atr, InpMaxChaseATR));
       return;
    }
+   // JPN225 idea 1 (v1.19): filter volume sepi — entry hanya bila bar
+   // sinyal sepi (RelVolume < maks). OFF default = tidak ada efek.
+   if(!QuietVolumeOK())
+   {
+      if(g_qvRelVol < 0)
+         SetBlockReason(StringFormat("SKIP: data volume < min %d hari — belum cukup data",
+                                     InpRelVolumeMinDays));
+      else
+         SetBlockReason(StringFormat("SKIP: volume tidak sepi — RelVolume %.2f >= %.2f",
+                                     g_qvRelVol, InpRelVolumeMax));
+      return;
+   }
 
    double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
    double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
@@ -1439,6 +1550,31 @@ void ManagePosition()
    }
 }
 
+//+------------------------------------------------------------------+
+//| JPN225 idea 2 (v1.19) — hourly flat exit                         |
+//+------------------------------------------------------------------+
+// Tutup semua posisi terbuka saat jam GMT mencapai InpFlatHourGMT.
+// Dicek tiap tick, pakai TimeGMT() agar konsisten dengan SessionOK()
+// (bukan waktu server seperti JPN225 — jam adalah GMT, sesuaikan bila
+// server broker beda zona waktu; lihat README). OFF default.
+// Flag g_flatClosed membuat CheckClose mencatatnya sebagai FLAT EXIT,
+// bukan TP/SL.
+void ManageFlatRule()
+{
+   if(!InpUseFlatHour) return;
+   if(InpFlatHourGMT < 0 || InpFlatHourGMT > 23) return;   // jam tidak valid -> mati
+   ulong t;
+   if(!HasOwnPosition(t)) return;
+   MqlDateTime dt;
+   TimeToStruct(TimeGMT(), dt);
+   if(dt.hour < InpFlatHourGMT) return;
+   g_flatClosed = true;
+   g_flatHour = dt.hour;
+   CloseOwnPosition(StringFormat("flat exit jam %02d:00 GMT", InpFlatHourGMT));
+   ulong t2;
+   if(HasOwnPosition(t2)) g_flatClosed = false;   // close gagal — jangan labeli flat nanti
+}
+
 // Detect a close: position was open, now gone
 void CheckClose()
 {
@@ -1456,13 +1592,27 @@ void CheckClose()
       if(pnl > 0) tpHit = true;
       if(pnl < 0) tpHit = false;
       g_statClosed++;                    // statistik sesi (nyata — deal yang benar-benar tutup)
-      if(tpHit) g_statWins++;
-      g_state = tpHit ? STATE_TP : STATE_SL;
-      g_resultTime = TimeCurrent();
-      g_lastEvent = StringFormat("CLOSED: %s  P/L %.2f USC", tpHit ? "TP HIT" : "SL HIT", pnl);
-      Print(g_lastEvent);
-      SendTelegram(StringFormat("EnigmaSMC EA: %s\nSymbol: %s\nP/L: %.2f USC\nDaily P/L: %.2f USC\nTrades today: %d",
-                                tpHit ? "TP HIT" : "SL HIT", _Symbol, pnl, g_dailyPnL, g_tradesToday));
+      if(g_flatClosed)
+      {
+         // Flat exit (v1.19): tutup karena jam, BUKAN TP/SL — jangan
+         // hitung sebagai win dan jangan tampilkan TP/SL di dashboard.
+         g_state = STATE_SCAN;
+         g_lastEvent = StringFormat("CLOSED: FLAT EXIT jam %02d:00 GMT  P/L %.2f USC", g_flatHour, pnl);
+         Print(g_lastEvent);
+         SendTelegram(StringFormat("EnigmaSMC EA: FLAT EXIT jam %02d:00 GMT\nSymbol: %s\nP/L: %.2f USC\nDaily P/L: %.2f USC\nTrades today: %d",
+                                   g_flatHour, _Symbol, pnl, g_dailyPnL, g_tradesToday));
+         g_flatClosed = false;
+      }
+      else
+      {
+         if(tpHit) g_statWins++;
+         g_state = tpHit ? STATE_TP : STATE_SL;
+         g_resultTime = TimeCurrent();
+         g_lastEvent = StringFormat("CLOSED: %s  P/L %.2f USC", tpHit ? "TP HIT" : "SL HIT", pnl);
+         Print(g_lastEvent);
+         SendTelegram(StringFormat("EnigmaSMC EA: %s\nSymbol: %s\nP/L: %.2f USC\nDaily P/L: %.2f USC\nTrades today: %d",
+                                   tpHit ? "TP HIT" : "SL HIT", _Symbol, pnl, g_dailyPnL, g_tradesToday));
+      }
       g_openTicket = 0;
       g_openDir = 0;
    }
@@ -1862,7 +2012,7 @@ int OnInit()
    g_state = g_tradingEnabled ? STATE_SCAN : STATE_STOPPED;
    g_lastEvent = g_tradingEnabled ? "EA loaded — trading ENABLED (InpStartEnabled)"
                                   : "EA loaded — send /start in Telegram to enable trading";
-   Print("EnigmaSMC_EA v1.18 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
+   Print("EnigmaSMC_EA v1.19 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
          " (", ModeDesc(g_mode), "). Trading starts ",
          g_tradingEnabled ? "ENABLED." : "STOPPED; use Telegram /start.");
    if(TelegramEnabled())
@@ -1897,6 +2047,7 @@ void OnTick()
    TrackSetup();   // re-validate setup on the latest closed bar
    CheckClose();
    ManagePosition();
+   ManageFlatRule();   // v1.19 — tutup posisi di jam GMT (bila ON)
    // Pipeline state for the dashboard (logged on every transition)
    ulong t;
    EnigmaState newState;
