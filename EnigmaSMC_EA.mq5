@@ -1,6 +1,6 @@
 //+------------------------------------------------------------------+
 //|                                              EnigmaSMC_EA.mq5    |
-//|  EnigmaSMC EA v1.14 — SUPER (SMC + Supply & Demand)               |
+//|  EnigmaSMC EA v1.15 — SUPER (SMC + Supply & Demand)               |
 //|  Smart Money Concept + Supply & Demand + Volume Profile EA (MT5)  |
 //|  Cent account $10 (= 1,000 USC). Telegram controlled.             |
 //|                                                                    |
@@ -69,16 +69,19 @@
 //|   menembus zona itu dulu sebelum TP. Order Block yang sudah ada      |
 //|   TIDAK diduplikasi: OB adalah bentuk S&D versi SMC; S&D di sini    |
 //|   menambah zona fresh + veto, bukan OB kedua.                        |
-//|  DASHBOARD v1.14 — panel TW-style, logika trading TIDAK berubah:     |
-//|   Panel slate terang C'30,41,59' + border C'100,116,139' (kelihatan   |
-//|   di chart hitam), strip section biru gaya TW, badge ON/OFF, grid    |
-//|   2 kolom, statistik sesi nyata (total trade/win/win rate), posisi   |
-//|   panel diatur InpDashX / InpDashY. v1.14 = v1.13 trading logic      |
-//|   unchanged — hasil backtest IDENTIK dengan v1.13, jadi perbandingan |
-//|   v1.12-vs-v1.13 tetap berlaku (tes v1.14 di periode yang sama).     |
+//|  DASHBOARD v1.15 — spacing fix, logika trading TIDAK berubah:        |
+//|   Panel 340px, baris 24px, nilai dipendekin (Score sisi aktif saja,  |
+//|   Bias tanpa suffix, Balance tanpa USD, event max 34 karakter/baris) |
+//|   supaya tidak ada teks yang tumpang / mentok tepi di RDP scaling.   |
+//|   Panel slate terang C'30,41,59' + border C'100,116,139', strip      |
+//|   section biru gaya TW, badge ON/OFF, grid 2 kolom, statistik sesi   |
+//|   nyata, posisi panel diatur InpDashX / InpDashY. v1.15 = v1.14      |
+//|   trading logic unchanged — hasil backtest IDENTIK dengan v1.13/     |
+//|   v1.14, jadi perbandingan v1.12-vs-v1.13 tetap berlaku (tes v1.15   |
+//|   di periode yang sama).                                              |
 //+------------------------------------------------------------------+
 #property copyright "EnigmaSMC_EA — paper/demo first, no profit promise"
-#property version   "1.14"
+#property version   "1.15"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -582,7 +585,7 @@ void SendHeartbeat()
          DoubleToString(lcLot, 2), DoubleToString(lcProfit, 2), (long)lcTime);
    }
    string json = StringFormat(
-      "{\"magic\":%I64u,\"version\":\"1.14\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
+      "{\"magic\":%I64u,\"version\":\"1.15\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
       "\"balance\":%s,\"equity\":%s,\"margin\":%s,\"freeMargin\":%s,\"marginLevel\":%s,\"floatingPnL\":%s,"
       "\"tradesToday\":%d,\"dailyPnL\":%s,\"lastClosedPnL\":%s,"
       "\"lastEvent\":\"%s\",\"reportedAt\":\"%s\",\"position\":%s,\"lastClosed\":%s}",
@@ -1461,16 +1464,19 @@ void CheckClose()
 }
 
 //+------------------------------------------------------------------+
-//| Dashboard v1.14 — panel TW-style (slate terang, strip section)   |
+//| Dashboard v1.15 — panel TW-style, spacing fix (v1.14 menumpuk)    |
 //| Panel OBJ_RECTANGLE_LABEL slate C'30,41,59' (jelas lebih terang   |
 //| dari chart hitam) + border C'100,116,139'. Strip section biru     |
 //| (gaya TW SNIPER HUNTER V2) + badge TRADING ON/OFF + grid 2 kolom |
-//| (label kiri | nilai kanan). Posisi panel diatur input InpDashX /  |
-//| InpDashY. Objek dibuat sekali di OnInit; nilai ditulis ulang      |
-//| HANYA bila ada yang berubah (snapshot string); semua objek        |
-//| dihapus di OnDeinit lewat prefix "ENIGMA_DASH_". CreateDashboard  |
-//| selalu hapus dulu semua objek lama — jadi geometri v1.13 tidak    |
-//| pernah tertinggal menempel.                                       |
+//| (label kiri | nilai kanan). Panel 340px, baris 24px, nilai        |
+//| dipendekin (Score sisi aktif saja, Bias tanpa suffix, Balance     |
+//| tanpa USD, event max 34 karakter/baris) — tidak ada teks yang     |
+//| tumpang / mentok tepi walau di RDP display scaling. Posisi panel  |
+//| diatur input InpDashX / InpDashY. Objek dibuat sekali di OnInit;  |
+//| nilai ditulis ulang HANYA bila ada yang berubah (snapshot        |
+//| string); semua objek dihapus di OnDeinit lewat prefix             |
+//| "ENIGMA_DASH_". CreateDashboard selalu hapus dulu semua objek     |
+//| lama — jadi geometri v1.13/v1.14 tidak pernah tertinggal menempel.|
 //+------------------------------------------------------------------+
 #define DASH_PREFIX    "ENIGMA_DASH_"
 #define DASH_BG        "ENIGMA_DASH_BG"
@@ -1483,33 +1489,33 @@ void CheckClose()
 #define DASH_PIPE      "ENIGMA_DASH_PIPE"
 
 //--- geometri panel (offset dari InpDashX / InpDashY, kiri atas)
-#define DASH_W         320
-#define DASH_H         570
+#define DASH_W         340
+#define DASH_H         620
 #define DASH_LBL_X     14
 #define DASH_VAL_X     150
-#define DASH_ROW_H     21
+#define DASH_ROW_H     24
 #define DASH_HDR_Y     10
-#define DASH_SUB_Y     30
-#define DASH_BADGE_Y   50
+#define DASH_SUB_Y     34
+#define DASH_BADGE_Y   58
 #define DASH_BADGE_W   130
-#define DASH_BADGE_H   22
+#define DASH_BADGE_H   24
 #define DASH_STRIP_X   10
-#define DASH_STRIP_W   300
+#define DASH_STRIP_W   320
 #define DASH_STRIP_H   20
 //--- posisi strip (offset Y) — STATUS / ACCOUNT / TRADING / STATS / EVENT
-#define DASH_S_STATUS  80
-#define DASH_S_ACCOUNT 170
-#define DASH_S_TRADING 302
-#define DASH_S_STATS   392
-#define DASH_S_EVENT   482
+#define DASH_S_STATUS  92
+#define DASH_S_ACCOUNT 188
+#define DASH_S_TRADING 332
+#define DASH_S_STATS   428
+#define DASH_S_EVENT   524
 //--- baris pertama tiap section (offset Y)
-#define DASH_RB_STATUS  104
-#define DASH_RB_ACCOUNT 194
-#define DASH_RB_TRADING 326
-#define DASH_RB_STATS   416
-#define DASH_EVT_Y1    506
-#define DASH_EVT_Y2    527
-#define DASH_PIPE_Y    550
+#define DASH_RB_STATUS  116
+#define DASH_RB_ACCOUNT 212
+#define DASH_RB_TRADING 356
+#define DASH_RB_STATS   452
+#define DASH_EVT_Y1    548
+#define DASH_EVT_Y2    572
+#define DASH_PIPE_Y    596
 
 //--- baris grid (urutan tampil, global 0..13)
 #define DASH_R_STATE    0
@@ -1618,15 +1624,15 @@ void DashStrip(const int s, const string text)
 
 void CreateDashboard()
 {
-   // Hapus DULU semua objek dashboard lama (v1.13 + v1.12) — geometri
-   // lama tidak boleh tertinggal: posisi ditulis ulang dari nol.
+   // Hapus DULU semua objek dashboard lama (v1.14 + v1.13 + v1.12) —
+   // geometri lama tidak boleh tertinggal: posisi ditulis ulang dari nol.
    DeleteDashboard();
 
    DashRect(DASH_BG, InpDashX, InpDashY, DASH_W, DASH_H, DASH_C_BG);
    DashLabel(DASH_HEADER, InpDashX + DASH_LBL_X, InpDashY + DASH_HDR_Y, 11, DASH_C_GOLD);
    DashLabel(DASH_SUB, InpDashX + DASH_LBL_X, InpDashY + DASH_SUB_Y, 10, clrWhite);
    DashRect(DASH_BADGE, InpDashX + DASH_LBL_X, InpDashY + DASH_BADGE_Y, DASH_BADGE_W, DASH_BADGE_H, DASH_C_BADGE_OFF);
-   DashLabel(DASH_BADGE_TXT, InpDashX + DASH_LBL_X, InpDashY + DASH_BADGE_Y + 3, 10, clrWhite);
+   DashLabel(DASH_BADGE_TXT, InpDashX + DASH_LBL_X, InpDashY + DASH_BADGE_Y + 5, 10, clrWhite);
 
    DashStrip(0, "STATUS");
    DashStrip(1, "ACCOUNT");
@@ -1648,7 +1654,7 @@ void CreateDashboard()
    DashLabel(DASH_EVT_TXT1, InpDashX + DASH_LBL_X, InpDashY + DASH_EVT_Y1, 10, clrWhite);
    DashLabel(DASH_EVT_TXT2, InpDashX + DASH_LBL_X, InpDashY + DASH_EVT_Y2, 10, clrWhite);
    DashLabel(DASH_PIPE, InpDashX + DASH_LBL_X, InpDashY + DASH_PIPE_Y, 10, DASH_C_LBL);
-   DashSet(DASH_HEADER, "ENIGMA SMC EA v1.14 — SUPER");
+   DashSet(DASH_HEADER, "ENIGMA SMC EA v1.15 — SUPER");
    g_dashSnapshot = "";   // paksa gambar ulang penuh di UpdateDashboard() berikutnya
 }
 
@@ -1662,22 +1668,28 @@ void UpdateDashboard()
    double equity     = AccountInfoDouble(ACCOUNT_EQUITY);
    double freeMargin = AccountInfoDouble(ACCOUNT_MARGIN_FREE);
    double floating   = OpenPositionProfit();
-   string biasTxt = (g_bias == 1) ? "BULLISH (LONG)" : (g_bias == -1 ? "BEARISH (SHORT)" : "—");
+   string biasTxt = (g_bias == 1) ? "BULLISH" : (g_bias == -1 ? "BEARISH" : "—");   // tanpa suffix — pendek, muat di panel
    string posTxt = "—";
    ulong t;
    if(HasOwnPosition(t))
       posTxt = StringFormat("%s @ %.5f", (g_openDir == 1 ? "BUY" : "SELL"), g_openEntry);
    double spread = (SymbolInfoDouble(_Symbol, SYMBOL_ASK) -
                     SymbolInfoDouble(_Symbol, SYMBOL_BID)) / _Point;
-   string evt = StringSubstr(g_lastEvent, 0, 80);   // 2 baris x 40 karakter
-   string evt1 = StringSubstr(evt, 0, 40);
-   string evt2 = StringSubstr(evt, 40, 40);
+   string evt = StringSubstr(g_lastEvent, 0, 68);   // 2 baris x 34 karakter — muat di panel 340px
+   string evt1 = StringSubstr(evt, 0, 34);
+   string evt2 = StringSubstr(evt, 34, 34);
 
    string vals[DASH_ROWS];
    vals[DASH_R_STATE]   = StateText(g_state);
    vals[DASH_R_BIAS]    = biasTxt;
-   vals[DASH_R_SCORE]   = StringFormat("LONG %d/%d · SHORT %d/%d", g_scoreLong, ScoreMax(), g_scoreShort, ScoreMax());
-   vals[DASH_R_BALANCE] = StringFormat("%.0f USC (%.2f USD)", balance, balance / 100.0);
+   // Score: hanya sisi aktif (pendek — muat di panel 340px).
+   if(g_scoreLong > 0 && g_scoreLong >= g_scoreShort)
+      vals[DASH_R_SCORE] = StringFormat("LONG %d/%d", g_scoreLong, ScoreMax());
+   else if(g_scoreShort > 0)
+      vals[DASH_R_SCORE] = StringFormat("SHORT %d/%d", g_scoreShort, ScoreMax());
+   else
+      vals[DASH_R_SCORE] = "—";
+   vals[DASH_R_BALANCE] = StringFormat("%.0f USC", balance);   // tanpa suffix USD — pendek, muat di panel
    vals[DASH_R_EQUITY]  = StringFormat("%.0f USC", equity);
    vals[DASH_R_MARGIN]  = StringFormat("%.0f USC", freeMargin);
    vals[DASH_R_FLOAT]   = DashMoneySigned(floating);
@@ -1737,7 +1749,7 @@ void UpdateDashboard()
 
 void DeleteDashboard()
 {
-   // Hapus semua objek dashboard v1.14/v1.13 (prefix ENIGMA_DASH_) ...
+   // Hapus semua objek dashboard v1.15/v1.14/v1.13 (prefix ENIGMA_DASH_) ...
    for(int i = ObjectsTotal(0, 0, -1) - 1; i >= 0; i--)
    {
       string nm = ObjectName(0, i, 0, -1);
@@ -1824,7 +1836,7 @@ int OnInit()
    g_state = g_tradingEnabled ? STATE_SCAN : STATE_STOPPED;
    g_lastEvent = g_tradingEnabled ? "EA loaded — trading ENABLED (InpStartEnabled)"
                                   : "EA loaded — send /start in Telegram to enable trading";
-   Print("EnigmaSMC_EA v1.14 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
+   Print("EnigmaSMC_EA v1.15 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
          " (", ModeDesc(g_mode), "). Trading starts ",
          g_tradingEnabled ? "ENABLED." : "STOPPED; use Telegram /start.");
    if(TelegramEnabled())
