@@ -1,6 +1,6 @@
 //+------------------------------------------------------------------+
 //|                                              EnigmaSMC_EA.mq5    |
-//|  EnigmaSMC EA v1.16 — SUPER (SMC + Supply & Demand)               |
+//|  EnigmaSMC EA v1.17 — SUPER (SMC + Supply & Demand)               |
 //|  Smart Money Concept + Supply & Demand + Volume Profile EA (MT5)  |
 //|  Cent account $10 (= 1,000 USC). Telegram controlled.             |
 //|                                                                    |
@@ -69,22 +69,24 @@
 //|   menembus zona itu dulu sebelum TP. Order Block yang sudah ada      |
 //|   TIDAK diduplikasi: OB adalah bentuk S&D versi SMC; S&D di sini    |
 //|   menambah zona fresh + veto, bukan OB kedua.                        |
-//|  DASHBOARD v1.16 — font kecil + nama "E.C.T Engine V3", logika     |
-//|   trading TIDAK berubah: font header 10, semua teks lain 9 (user    |
-//|   minta teks kecil — RDP scaling bikin font 10/11 menumpuk); jarak   |
-//|   vertikal dilebarin (header Y=10, sub Y=38, badge Y=62, strip      |
-//|   pertama Y=96, semua section +4px vs v1.15, panel 340x624). Nilai   |
-//|   tetap dipendekin (Score sisi aktif saja, Bias tanpa suffix,        |
-//|   Balance tanpa USD, event max 34 karakter/baris). Panel slate      |
-//|   terang C'30,41,59' + border C'100,116,139', strip section biru     |
-//|   gaya TW, badge ON/OFF, grid 2 kolom, statistik sesi nyata,         |
-//|   posisi panel diatur InpDashX / InpDashY. v1.16 = v1.15 trading     |
-//|   logic unchanged — hasil backtest IDENTIK dengan v1.13/v1.14/v1.15, |
-//|   jadi perbandingan v1.12-vs-v1.13 tetap berlaku (tes v1.16 di       |
-//|   periode yang sama).                                                |
+//|  DASHBOARD v1.17 — font kecil + BOLD + panel dipanjangin, logika   |
+//|   trading TIDAK berubah: font baris 8, strip/badge font 9 bold     |
+//|   ("Arial Bold"), header 10 bold "E.C.T Engine V3" (user minta      |
+//|   teks kecil/bold biar kebaca — RDP scaling ~150-200% bikin font    |
+//|   point membesar sementara posisi pixel tidak, jadi v1.16 masih     |
+//|   menumpuk di layarnya). Panel DIPANJANGIN: baris 28px, VAL_X=170   |
+//|   (label panjang tidak nempel nilai), lebar 380, event max 30       |
+//|   karakter/baris. Dihitung dengan model scaling 200%: tinggi teks   |
+//|   = font x 2,0, lebar kapital/angka 12px/karakter di font 8.        |
+//|   Panel slate terang C'30,41,59' + border C'100,116,139', strip     |
+//|   section biru gaya TW, badge ON/OFF, grid 2 kolom, statistik sesi  |
+//|   nyata, posisi panel diatur InpDashX / InpDashY. v1.17 = v1.16     |
+//|   trading logic unchanged — hasil backtest IDENTIK dengan           |
+//|   v1.13/v1.14/v1.15/v1.16, jadi perbandingan v1.12-vs-v1.13 tetap    |
+//|   berlaku (tes v1.17 di periode yang sama).                         |
 //+------------------------------------------------------------------+
 #property copyright "EnigmaSMC_EA — paper/demo first, no profit promise"
-#property version   "1.16"
+#property version   "1.17"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -588,7 +590,7 @@ void SendHeartbeat()
          DoubleToString(lcLot, 2), DoubleToString(lcProfit, 2), (long)lcTime);
    }
    string json = StringFormat(
-      "{\"magic\":%I64u,\"version\":\"1.16\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
+      "{\"magic\":%I64u,\"version\":\"1.17\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
       "\"balance\":%s,\"equity\":%s,\"margin\":%s,\"freeMargin\":%s,\"marginLevel\":%s,\"floatingPnL\":%s,"
       "\"tradesToday\":%d,\"dailyPnL\":%s,\"lastClosedPnL\":%s,"
       "\"lastEvent\":\"%s\",\"reportedAt\":\"%s\",\"position\":%s,\"lastClosed\":%s}",
@@ -1467,20 +1469,24 @@ void CheckClose()
 }
 
 //+------------------------------------------------------------------+
-//| Dashboard v1.16 — font kecil + nama "E.C.T Engine V3" (v1.15      |
-//| masih menumpuk di RDP scaling — font 10/11 terlalu besar). Font     |
-//| header 10, semua teks lain 9; jarak vertikal dilebarin (header      |
-//| Y=10, sub Y=38, badge Y=62, strip pertama Y=96, semua section +4px  |
-//| vs v1.15, panel 340x624). Panel OBJ_RECTANGLE_LABEL slate           |
-//| C'30,41,59' + border C'100,116,139'. Strip section biru (gaya TW    |
+//| Dashboard v1.17 — font kecil + BOLD + panel dipanjangin (v1.16    |
+//| masih menumpuk di RDP scaling ~150-200%: font point ikut scaling    |
+//| DPI, posisi pixel tidak). Font baris 8, strip/badge font 9 bold     |
+//| ("Arial Bold"), header 10 bold "E.C.T Engine V3"; jarak vertikal    |
+//| dilebarin (header Y=10, sub Y=36, badge Y=60, strip pertama Y=94,   |
+//| baris 28px, VAL_X=170, panel 380 lebar, event max 30 karakter/     |
+//| baris). Dihitung dengan model scaling 200%: tinggi teks = font      |
+//| x 2,0, lebar kapital/angka 12px/karakter di font 8. Panel           |
+//| OBJ_RECTANGLE_LABEL slate C'30,41,59' (jelas lebih terang dari      |
+//| chart hitam) + border C'100,116,139'. Strip section biru (gaya TW   |
 //| SNIPER HUNTER V2) + badge TRADING ON/OFF + grid 2 kolom (label      |
 //| kiri | nilai kanan). Nilai dipendekin (Score sisi aktif saja, Bias   |
-//| tanpa suffix, Balance tanpa USD, event max 34 karakter/baris).      |
+//| tanpa suffix, Balance tanpa USD, event max 30 karakter/baris).      |
 //| Posisi panel diatur input InpDashX / InpDashY. Objek dibuat sekali   |
 //| di OnInit; nilai ditulis ulang HANYA bila ada yang berubah          |
 //| (snapshot string); semua objek dihapus di OnDeinit lewat prefix      |
 //| "ENIGMA_DASH_". CreateDashboard selalu hapus dulu semua objek lama   |
-//| — jadi geometri v1.13/v1.14/v1.15 tidak pernah tertinggal menempel.  |
+//| — jadi geometri v1.13/v1.14/v1.15/v1.16 tidak pernah tertinggal.     |
 //+------------------------------------------------------------------+
 #define DASH_PREFIX    "ENIGMA_DASH_"
 #define DASH_BG        "ENIGMA_DASH_BG"
@@ -1493,33 +1499,33 @@ void CheckClose()
 #define DASH_PIPE      "ENIGMA_DASH_PIPE"
 
 //--- geometri panel (offset dari InpDashX / InpDashY, kiri atas)
-#define DASH_W         340
-#define DASH_H         624
+#define DASH_W         380
+#define DASH_H         704
 #define DASH_LBL_X     14
-#define DASH_VAL_X     150
-#define DASH_ROW_H     24
+#define DASH_VAL_X     170
+#define DASH_ROW_H     28
 #define DASH_HDR_Y     10
-#define DASH_SUB_Y     38
-#define DASH_BADGE_Y   62
-#define DASH_BADGE_W   130
+#define DASH_SUB_Y     36
+#define DASH_BADGE_Y   60
+#define DASH_BADGE_W   170
 #define DASH_BADGE_H   24
 #define DASH_STRIP_X   10
-#define DASH_STRIP_W   320
-#define DASH_STRIP_H   20
+#define DASH_STRIP_W   360
+#define DASH_STRIP_H   22
 //--- posisi strip (offset Y) — STATUS / ACCOUNT / TRADING / STATS / EVENT
-#define DASH_S_STATUS  96
-#define DASH_S_ACCOUNT 192
-#define DASH_S_TRADING 336
-#define DASH_S_STATS   432
-#define DASH_S_EVENT   528
+#define DASH_S_STATUS  94
+#define DASH_S_ACCOUNT 204
+#define DASH_S_TRADING 372
+#define DASH_S_STATS   484
+#define DASH_S_EVENT   596
 //--- baris pertama tiap section (offset Y)
-#define DASH_RB_STATUS  120
-#define DASH_RB_ACCOUNT 216
-#define DASH_RB_TRADING 360
-#define DASH_RB_STATS   456
-#define DASH_EVT_Y1    552
-#define DASH_EVT_Y2    576
-#define DASH_PIPE_Y    600
+#define DASH_RB_STATUS  122
+#define DASH_RB_ACCOUNT 232
+#define DASH_RB_TRADING 400
+#define DASH_RB_STATS   512
+#define DASH_EVT_Y1    624
+#define DASH_EVT_Y2    652
+#define DASH_PIPE_Y    680
 
 //--- baris grid (urutan tampil, global 0..13)
 #define DASH_R_STATE    0
@@ -1566,7 +1572,7 @@ int DashStripY(const int s)   // 0 STATUS, 1 ACCOUNT, 2 TRADING, 3 STATISTICS, 4
    return InpDashY + DASH_S_EVENT;
 }
 
-void DashLabel(const string name, const int x, const int y, const int size, const color clr)
+void DashLabel(const string name, const int x, const int y, const int size, const color clr, const string font="Arial")
 {
    if(ObjectFind(0, name) < 0)
    {
@@ -1575,11 +1581,12 @@ void DashLabel(const string name, const int x, const int y, const int size, cons
       ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
       ObjectSetInteger(0, name, OBJPROP_BACK, false);
    }
-   // Posisi SELALU ditulis (bukan hanya saat create) — geometri lama
+   // Posisi/font SELALU ditulis (bukan hanya saat create) — geometri lama
    // (mis. v1.13) tidak boleh tertinggal bila objek sudah ada.
    ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
    ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
    ObjectSetInteger(0, name, OBJPROP_FONTSIZE, size);
+   ObjectSetString(0, name, OBJPROP_FONT, font);
    ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
 }
 
@@ -1622,7 +1629,7 @@ void DashStrip(const int s, const string text)
    string lbl  = DASH_PREFIX + "STRIP_TXT_" + IntegerToString(s);
    int y = DashStripY(s);
    DashRect(rect, InpDashX + DASH_STRIP_X, y, DASH_STRIP_W, DASH_STRIP_H, DASH_C_STRIP);
-   DashLabel(lbl, InpDashX + DASH_STRIP_X + 10, y + 3, 9, clrWhite);
+   DashLabel(lbl, InpDashX + DASH_STRIP_X + 10, y + 3, 9, clrWhite, "Arial Bold");
    DashSet(lbl, text);
 }
 
@@ -1633,10 +1640,10 @@ void CreateDashboard()
    DeleteDashboard();
 
    DashRect(DASH_BG, InpDashX, InpDashY, DASH_W, DASH_H, DASH_C_BG);
-   DashLabel(DASH_HEADER, InpDashX + DASH_LBL_X, InpDashY + DASH_HDR_Y, 10, DASH_C_GOLD);
+   DashLabel(DASH_HEADER, InpDashX + DASH_LBL_X, InpDashY + DASH_HDR_Y, 10, DASH_C_GOLD, "Arial Bold");
    DashLabel(DASH_SUB, InpDashX + DASH_LBL_X, InpDashY + DASH_SUB_Y, 9, clrWhite);
    DashRect(DASH_BADGE, InpDashX + DASH_LBL_X, InpDashY + DASH_BADGE_Y, DASH_BADGE_W, DASH_BADGE_H, DASH_C_BADGE_OFF);
-   DashLabel(DASH_BADGE_TXT, InpDashX + DASH_LBL_X, InpDashY + DASH_BADGE_Y + 5, 9, clrWhite);
+   DashLabel(DASH_BADGE_TXT, InpDashX + DASH_LBL_X, InpDashY + DASH_BADGE_Y + 5, 9, clrWhite, "Arial Bold");
 
    DashStrip(0, "STATUS");
    DashStrip(1, "ACCOUNT");
@@ -1651,13 +1658,13 @@ void CreateDashboard()
    for(int r = 0; r < DASH_ROWS; r++)
    {
       int y = DashRowY(r);
-      DashLabel(DashRowName("LBL", r), InpDashX + DASH_LBL_X, y, 9, DASH_C_LBL);
-      DashLabel(DashRowName("VAL", r), InpDashX + DASH_VAL_X, y, 9, clrWhite);
+      DashLabel(DashRowName("LBL", r), InpDashX + DASH_LBL_X, y, 8, DASH_C_LBL);
+      DashLabel(DashRowName("VAL", r), InpDashX + DASH_VAL_X, y, 8, clrWhite);
       DashSet(DashRowName("LBL", r), labels[r]);
    }
-   DashLabel(DASH_EVT_TXT1, InpDashX + DASH_LBL_X, InpDashY + DASH_EVT_Y1, 9, clrWhite);
-   DashLabel(DASH_EVT_TXT2, InpDashX + DASH_LBL_X, InpDashY + DASH_EVT_Y2, 9, clrWhite);
-   DashLabel(DASH_PIPE, InpDashX + DASH_LBL_X, InpDashY + DASH_PIPE_Y, 9, DASH_C_LBL);
+   DashLabel(DASH_EVT_TXT1, InpDashX + DASH_LBL_X, InpDashY + DASH_EVT_Y1, 8, clrWhite);
+   DashLabel(DASH_EVT_TXT2, InpDashX + DASH_LBL_X, InpDashY + DASH_EVT_Y2, 8, clrWhite);
+   DashLabel(DASH_PIPE, InpDashX + DASH_LBL_X, InpDashY + DASH_PIPE_Y, 8, DASH_C_LBL);
    DashSet(DASH_HEADER, "E.C.T Engine V3");
    g_dashSnapshot = "";   // paksa gambar ulang penuh di UpdateDashboard() berikutnya
 }
@@ -1679,9 +1686,9 @@ void UpdateDashboard()
       posTxt = StringFormat("%s @ %.5f", (g_openDir == 1 ? "BUY" : "SELL"), g_openEntry);
    double spread = (SymbolInfoDouble(_Symbol, SYMBOL_ASK) -
                     SymbolInfoDouble(_Symbol, SYMBOL_BID)) / _Point;
-   string evt = StringSubstr(g_lastEvent, 0, 68);   // 2 baris x 34 karakter — muat di panel 340px
-   string evt1 = StringSubstr(evt, 0, 34);
-   string evt2 = StringSubstr(evt, 34, 34);
+   string evt = StringSubstr(g_lastEvent, 0, 60);   // 2 baris x 30 karakter — muat di panel 380px
+   string evt1 = StringSubstr(evt, 0, 30);
+   string evt2 = StringSubstr(evt, 30, 30);
 
    string vals[DASH_ROWS];
    vals[DASH_R_STATE]   = StateText(g_state);
@@ -1743,7 +1750,7 @@ void UpdateDashboard()
       ObjectSetInteger(0, DashRowName("VAL", DASH_R_WINRATE), OBJPROP_COLOR, clrWhite);
    ObjectSetInteger(0, DASH_BADGE, OBJPROP_BGCOLOR, g_tradingEnabled ? DASH_C_BADGE_ON : DASH_C_BADGE_OFF);
    DashSet(DASH_BADGE_TXT, badge);
-   ObjectSetInteger(0, DASH_BADGE_TXT, OBJPROP_XDISTANCE, InpDashX + DASH_LBL_X + (DASH_BADGE_W - StringLen(badge) * 7) / 2);
+   ObjectSetInteger(0, DASH_BADGE_TXT, OBJPROP_XDISTANCE, InpDashX + DASH_LBL_X + (DASH_BADGE_W - StringLen(badge) * 13) / 2);   // font 9 bold di scaling 200% ~13px/karakter
    DashSet(DASH_SUB, sub);
    DashSet(DASH_EVT_TXT1, evt1);
    DashSet(DASH_EVT_TXT2, evt2);
@@ -1753,7 +1760,7 @@ void UpdateDashboard()
 
 void DeleteDashboard()
 {
-   // Hapus semua objek dashboard v1.16/v1.15/v1.14/v1.13 (prefix ENIGMA_DASH_) ...
+   // Hapus semua objek dashboard v1.17/v1.16/v1.15/v1.14/v1.13 (prefix ENIGMA_DASH_) ...
    for(int i = ObjectsTotal(0, 0, -1) - 1; i >= 0; i--)
    {
       string nm = ObjectName(0, i, 0, -1);
@@ -1840,7 +1847,7 @@ int OnInit()
    g_state = g_tradingEnabled ? STATE_SCAN : STATE_STOPPED;
    g_lastEvent = g_tradingEnabled ? "EA loaded — trading ENABLED (InpStartEnabled)"
                                   : "EA loaded — send /start in Telegram to enable trading";
-   Print("EnigmaSMC_EA v1.16 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
+   Print("EnigmaSMC_EA v1.17 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
          " (", ModeDesc(g_mode), "). Trading starts ",
          g_tradingEnabled ? "ENABLED." : "STOPPED; use Telegram /start.");
    if(TelegramEnabled())
