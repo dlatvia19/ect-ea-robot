@@ -141,7 +141,7 @@
 //|   tetap berlaku (tes v1.18 di periode yang sama).                   |
 //+------------------------------------------------------------------+
 #property copyright "EnigmaSMC_EA — paper/demo first, no profit promise"
-#property version   "1.20"
+#property version   "1.21"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -417,7 +417,7 @@ long JsonLong(const string json, const string key)
    string num = "";
    while(i < StringLen(json) && ((json[i] >= '0' && json[i] <= '9') || json[i] == '-'))
    {
-      num += json[i];
+      num += CharToString(json[i]);   // v1.21: json[i] itu ushort — tanpa cast eksplisit jadi warning
       i++;
    }
    if(num == "") return -1;
@@ -436,9 +436,9 @@ string JsonTextAfter(const string json, const string key)
       {
          i++;
          if(json[i] == 'n') out += "\n";
-         else out += json[i];
+         else out += CharToString(json[i]);   // v1.21: json[i] itu ushort — cast eksplisit
       }
-      else out += json[i];
+      else out += CharToString(json[i]);   // v1.21: json[i] itu ushort — cast eksplisit
       i++;
    }
    return out;
@@ -715,7 +715,7 @@ void SendHeartbeat()
          DoubleToString(lcLot, 2), DoubleToString(lcProfit, 2), (long)lcTime);
    }
    string json = StringFormat(
-      "{\"magic\":%I64u,\"version\":\"1.20\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
+      "{\"magic\":%I64u,\"version\":\"1.21\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
       "\"balance\":%s,\"equity\":%s,\"margin\":%s,\"freeMargin\":%s,\"marginLevel\":%s,\"floatingPnL\":%s,"
       "\"tradesToday\":%d,\"dailyPnL\":%s,\"lastClosedPnL\":%s,"
       "\"lastEvent\":\"%s\",\"reportedAt\":\"%s\",\"position\":%s,\"lastClosed\":%s}",
@@ -2298,7 +2298,10 @@ int OnInit()
    // Mode awal dari input (tidak valid → intraday, default aman).
    // v1.20 audit #17: case-insensitive + Print saat fallback (sebelumnya
    // "Scalping" jatuh diam-diam ke intraday tanpa jejak).
-   string m0 = StringToLower(InpDefaultMode);
+   // v1.21: StringToLower butuh referensi yang bisa diubah — input adalah
+   // konstanta, jadi salin dulu ke variabel lokal (sebelumnya error compile).
+   string m0 = InpDefaultMode;
+   StringToLower(m0);
    if(IsValidMode(m0)) g_mode = m0;
    else
    {
@@ -2338,7 +2341,7 @@ int OnInit()
    }
    g_lastEvent = g_tradingEnabled ? "EA loaded — trading ENABLED (InpStartEnabled)"
                                   : "EA loaded — send /start in Telegram to enable trading";
-   Print("EnigmaSMC_EA v1.20 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
+   Print("EnigmaSMC_EA v1.21 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
          " (", ModeDesc(g_mode), "). Trading starts ",
          g_tradingEnabled ? "ENABLED." : "STOPPED; use Telegram /start.");
    if(TelegramEnabled())
