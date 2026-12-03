@@ -1,0 +1,191 @@
+# EnigmaSMC EA — MetaTrader 5 Expert Advisor
+
+Smart Money Concept + Volume Profile EA for a **$10 cent account** (balance ≈ 1,000 USC), controlled from Telegram, with an on-chart dashboard.
+
+> **Honest warning first.** No EA guarantees profit. This EA is deliberately picky: it only trades on a confluence score ≥ 5/7, and **taking zero trades on a day with no setup is correct behaviour**. Test it on demo, then on cent with the smallest risk, and backtest it in the Strategy Tester before you let it trade real money. Past signals from the Telegram bot do not predict this EA's results.
+
+## What it does
+
+- **Timeframes:** H1 for bias/structure, M15 for entries. Attach it to any chart — it trades that chart's symbol (`_Symbol`), so it works on EURUSD and XAUUSD. All distances use ATR/points, never hard-coded pip values (gold would break otherwise).
+- **Strategy (confluence score, 7 points):** H1 bias (EMA50) +1, BOS/CHoCH +1, liquidity sweep +1, order-block retest +1, FVG +1, volume confirmation +1, Volume Profile POC/Value Area confluence +1. **Enter only at score ≥ 5/7, in the bias direction.** Long and short are symmetric.
+- **Risk:** target 1% of balance per trade, lot computed from SL distance, min 0.01 / max 0.05 lots on cent. SL = structure beyond the sweep/order block, or 1.5× ATR(14), whichever is wider, capped at 3× ATR. TP = 1.5R minimum. Optional breakeven at +1R. Max 1 open position per symbol, max 3 trades/day, daily loss limit 3% of equity — the EA stops for the day and tells you on Telegram. **No martingale, no grid, no hedging, no averaging down.**
+- **Filters:** max spread, London/New York session hours (GMT, configurable). **Plus adaptive filters (v1.10):** ADX H1 — skip kalau pasar ranging/choppy (ADX < 20); ATR vs rata-ratanya — skip kalau pasar terlalu mati (ATR < 0,6× rata-rata) atau meledak (ATR > 1,8× rata-rata); **veto bias H1** — setup yang melawan bias tidak pernah lolos, berapa pun skornya; **no-chase** — skip kalau harga sudah lari > 0,5 ATR dari close bar sinyal; dan setup harus **re-validasi di bar tertutup terakhir** — sinyal dari bar lama yang sudah tidak valid tidak bisa di-entry. Setiap penolakan entry ditulis alasannya di dashboard ("SKIP: ...") dan di log Experts, jadi lu tahu kenapa EA diam. No news API is used, and the EA evaluates on every tick but only ever uses closed bars for signals.
+- **Telegram:** `/start` enables trading, `/stop` disables new entries (open positions are kept and still managed), `/status` sends a dashboard snapshot, `/close` closes the EA's open position. It messages you on start/stop, setup found, entry, TP hit, SL hit, and daily-limit reached. It only manages its own trades (magic number `20261123`).
+- **Dashboard (top-left of the chart):** STATE — `SCAN` / `ANALISA` / `EKSEKUSI` / `ENTRY` / `TP HIT` / `SL HIT` / `STOPPED` — plus a `PIPELINE: ANALISA > EKSEKUSI > ENTRY > TP` line with the current stage in `[brackets]`, H1 bias, ADX H1, ATR and volatility ratio, the full score breakdown (BOS/sweep/OB/FVG/volume/POC each Y/–), balance/equity in USC and USD, open P/L, trades today, daily P/L, risk, spread, and the last event / skip reason.
+
+## Pipeline ANALISA > EKSEKUSI > ENTRY > TP (v1.11)
+
+EA bekerja sebagai pipeline ketat — tidak ada lompat tahap, dan setiap transisi tahap ditulis di log Experts (`PIPELINE: ... -> ...`) plus terlihat di dashboard.
+
+1. **ANALISA** — EA scan struktur dan hitung skor confluence /7 (bias H1, BOS/CHoCH, liquidity sweep, order-block retest, FVG, volume, POC/Value Area). Semua sinyal hanya dari **bar tertutup** — bar yang masih berjalan tidak pernah menghasilkan sinyal. Skor 3–4 = setup sedang terbentuk; skor < 3 = `SCAN`.
+2. **EKSEKUSI** — setup **valid**: skor ≥ 5 **dan** searah bias H1 (veto: melawan bias = gugur, berapa pun skornya) **dan** semua filter adaptif lolos: ADX H1 ≥ 20 (tidak ranging), ATR dalam 0,6×–1,8× rata-ratanya (tidak mati, tidak meledak), setup masih valid di bar tertutup terakhir. Di tahap ini EA menunggu kondisi entry (spread, jam sesi, no-chase, risiko lot). Kalau ada yang belum lolos, EA diam dan menulis alasannya (`SKIP: ...`) — diam itu benar, bukan error.
+3. **ENTRY** — posisi terbuka dengan SL/TP terpasang. SL = struktur di balik sweep/order block atau 1,5× ATR (mana yang lebih lebar, maks 3× ATR); TP = 1,5R. SL pindah ke breakeven saat harga +1R. Maks 1 posisi, maks 3 trade/hari, stop harian kalau rugi 3%.
+4. **TP** — hasil: `TP HIT` atau `SL HIT` (keduanya ditampilkan 60 detik, lalu EA kembali ke ANALISA). SL kena itu hasil yang normal, bukan kegagalan sistem.
+
+**Jujur:** filter-filter ini membuat EA lebih selektif — lebih sedikit trade, lebih sedikit loss ngawur — tapi **tidak menjanjikan profit dan tidak menghilangkan loss**. Loss pasti terjadi. Yang dicari EA adalah setup dengan expectancy positif selama banyak trade, dan itu **hanya terbukti lewat backtest**, bukan janji. Kalau EA tidak trade seharian, itu bisa jadi karena tidak ada setup yang lolos filter — dan itu perilaku yang benar.
+
+## The $10 cent-account math (read this)
+
+On a cent account $10 = 1,000 USC. The 0.01 minimum lot is the problem: true 1% risk is usually impossible.
+
+**Worked example — EURUSD, SL 20 pips:**
+- Risk budget at 1% = 10 USC.
+- Loss at 0.01 lot with a 20-pip SL ≈ $2.00 = **200 USC** (0.01 lot ≈ $0.10/pip × 20 pips).
+- Lot needed for 10 USC risk = 0.0005 → clamped up to the 0.01 minimum → **real risk = 200 USC = 20% of the account**.
+- XAUUSD is the same shape: 0.01 lot, $2 SL ≈ $2.00 = 200 USC.
+
+So the EA has `InpMaxRiskPercent = 20` (default): if the minimum-lot real risk is above that, it **skips the trade and says so on the dashboard** instead of silently risking 30–40%. To keep real risk near 5–10% on $10, use a tighter SL (5–10 pips ≈ 50–100 USC) or a bigger balance. The dashboard always shows the real risk of the lot it would use. This is not a bug — it is the honest consequence of a $10 account and a 0.01 minimum lot.
+
+## Broker (parent's recommendation — verify it yourself)
+
+**Exness Standard Cent** — $10 minimum, MT5, instant withdrawals on most methods. That is a recommendation, not a guarantee: **withdrawals are never guaranteed by any broker or by this EA.**
+
+Before funding, verify: (1) which Exness entity your account is under and its regulation, (2) use the **same payment method in and out**, (3) **test a small withdrawal first** (e.g. $1–2) before you scale anything, (4) check the cent account's symbol names (some brokers suffix symbols, e.g. `EURUSDc` — attach the EA to that chart and it will trade it).
+
+## Install
+
+1. In MT5: **File → Open Data Folder → MQL5 → Experts**. Copy `EnigmaSMC_EA.mq5` there.
+2. Open MetaEditor (F4), open the file, press **Compile (F7)**. Fix any errors it reports — do not run an EA that failed to compile.
+3. **Tools → Options → Expert Advisors:** tick *Allow Algo Trading* and *Allow WebRequest for listed URL*, add `https://api.telegram.org`.
+4. Create your Telegram bot (see `TELEGRAM_SETUP.md`), put the token and your chat id in the EA inputs.
+5. Drag the EA onto an **M15 chart** of EURUSD (or XAUUSD). In the dialog, tick *Allow Algo Trading*, set inputs (defaults are for a $10 cent account), click OK.
+6. Make sure the **Algo Trading** button in the MT5 toolbar is ON (green). The dashboard appears top-left; STATE starts `STOPPED`.
+7. In Telegram send **/start** to the bot. STATE becomes `SCAN`.
+8. **Test first:** run it in the Strategy Tester (see below) and on a demo/cent account for at least a week before judging it. MT5 must stay running (your PC or a VPS) — if MT5 closes, the EA stops.
+
+## Backtest (Strategy Tester)
+
+- MT5 → **View → Strategy Tester**, select `EnigmaSMC_EA`, symbol EURUSD (or XAUUSD), **M15**, model *Every tick based on real ticks*, a date range of at least 3–6 months, deposit **10 USD** on a cent/demo account type if your broker offers it in the tester (otherwise note the deposit currency — results scale).
+- Telegram is disabled in the tester (no network), so the EA cannot receive `/start` there. For backtests only, set the input **`InpStartEnabled = true`** in the tester's Inputs tab — the EA then trades without waiting for Telegram. **Leave it `false` on any live/demo chart** so the EA starts STOPPED and only you can enable it from Telegram.
+
+> Note: the EA was written and reviewed without an MT5 terminal available, so it has **not been compiled or backtested here**. Compile it in MetaEditor first; if MetaEditor reports an error, do not trade with it — report the error back and it will be fixed.
+
+## Inputs
+
+| Input | Default | Meaning |
+|---|---|---|
+| InpTelegramToken | (empty) | Bot token from BotFather |
+| InpTelegramChatId | (empty) | Your Telegram user/chat id |
+| InpTelegramPollSec | 5 | Telegram poll interval, seconds |
+| InpStartEnabled | false | Start trading enabled — set `true` ONLY for backtests |
+| InpRiskPercent | 1.0 | Target risk % of balance per trade |
+| InpMaxRiskPercent | 20.0 | Max REAL risk % (min-lot floor) — skip trade if above |
+| InpMinLot / InpMaxLot | 0.01 / 0.05 | Lot clamp for cent account |
+| InpMagic | 20261123 | Magic number — EA manages only its own trades |
+| InpMaxTradesPerDay | 3 | Max trades per day |
+| InpDailyLossPct | 3.0 | Daily loss limit % of equity |
+| InpRR | 1.5 | TP distance in multiples of risk |
+| InpUseBreakeven | true | Move SL to entry at +1R |
+| InpMinScore | 5 | Minimum confluence score (of 7) |
+| InpATRPeriod | 14 | ATR period |
+| InpProfileBars | 100 | Volume Profile lookback (M15 bars) |
+| InpEMAPeriod | 50 | H1 bias EMA period |
+| InpMaxSpreadPoints | 30 | Max spread in points (0 = no limit) |
+| InpUseSession | true | Trade only in session hours |
+| InpSessionStartGMT / InpSessionEndGMT | 7 / 20 | London + New York hours (GMT) |
+| InpMinADX | 20 | Min ADX H1 untuk entry (0 = filter mati) — skip saat ranging |
+| InpADXPeriod | 14 | ADX period (H1) |
+| InpATRMinRatio | 0.6 | Min ATR / rata-rata ATR — skip kalau pasar mati |
+| InpATRMaxRatio | 1.8 | Max ATR / rata-rata ATR — skip kalau pasar meledak |
+| InpATRSMAPeriod | 50 | Bar untuk rata-rata ATR |
+| InpMaxChaseATR | 0.5 | Max jarak entry dari close bar sinyal, dalam ATR (0 = no-chase mati) |
+| InpBridgeUrl | "" (kosong = bridge mati) | URL dasar website E.C.T, misal https://xxx.vercel.app (tanpa / di akhir) |
+| InpBridgeToken | "" (kosong = bridge mati) | Token bridge PRIBADI member (dibuat di halaman /ea website) |
+| InpHeartbeatSec | 30 | Interval heartbeat ke website (detik) |
+
+## Jembatan Website ↔ EA (v1.11) — kontrol Start/Stop dari website
+
+MT5 tidak punya API inbound — EA tidak bisa dipanggil dari luar. Karena itu
+jembatan ini bekerja sebaliknya: **EA yang menjangkau keluar** ke website.
+
+**Cara kerja:**
+1. **Heartbeat** — EA mengirim statusnya ke website tiap `InpHeartbeatSec`
+   (default 30 detik): `POST {InpBridgeUrl}/api/ea/heartbeat` dengan header
+   `X-EA-TOKEN`. Isinya: magic, versi, simbol, running/stopped, tahap pipeline,
+   **saldo, ekuitas, margin, margin bebas, level margin, floating P/L**,
+   trade hari ini, PnL harian, **trade terakhir yang tertutup** (tiket, simbol,
+   arah, lot, profit, waktu tutup), posisi terbuka (simbol, arah, lot, entry,
+   SL/TP, profit berjalan), dan kejadian terakhir.
+2. **Perintah** — EA mengambil perintah lewat polling:
+   `GET {InpBridgeUrl}/api/ea/command` (header yang sama). Perintah yang
+   tersedia: `start` (aktifkan trading), `stop` (berhenti buka entry baru,
+   posisi terbuka tetap dikelola), `close` (tutup posisi terbuka). Perintah
+   dieksekusi lewat jalur yang sama dengan perintah Telegram (`/start`, `/stop`,
+   `/close`), jadi perilakunya identik. Satu perintah hanya dieksekusi sekali.
+3. **Website** — status EA tampil live di halaman `/ea` (panel Kontrol EA),
+   di divisi EA pada Kantor AI (`/kantor-ai`), dan di `/robot`. Member VIP
+   aktif menekan tombol Mulai / Hentikan / Tutup Posisi dari `/ea` tanpa
+   membuka MetaTrader.
+
+**Monitoring P&L (ala MT5, tanpa buka MT5):**
+- Website menyimpan, per member: snapshot terakhir + **riwayat trade tertutup**
+  (maks 100 terakhir, didedup berdasarkan nomor tiket) + **riwayat ekuitas**
+  (satu titik per 5 menit, maks 48 jam). Semua angka berasal dari heartbeat EA —
+  website **tidak pernah** memakai API broker dan **tidak pernah** meminta
+  password MT5 member (broker retail memang tidak menyediakan API publik untuk
+  saldo member).
+- **P&L hari ini** = jumlah profit trade yang tertutup hari ini (tanggal WIB) +
+  floating P/L berjalan. **P&L kemarin** = jumlah profit trade yang tertutup
+  kemarin. Bila tidak ada data sama sekali pada hari itu (EA tidak melapor),
+  nilainya ditampilkan "Belum ada data" — bukan 0.
+- Bila heartbeat terakhir sudah lebih dari 120 detik, panel menampilkan
+  peringatan "Data terakhir jam X — EA mungkin offline" dan angka-angka
+  ditampilkan redup sebagai data terakhir, bukan data live.
+- Keterbatasan: EA hanya melaporkan SATU trade tertutup terakhir per heartbeat.
+  Dengan maks 1 posisi dan maks 3 trade/hari, trade yang terlewat praktis tidak
+  terjadi; bila dua trade tertutup dalam satu interval 30 detik, yang pertama
+  bisa tidak tercatat di riwayat website (PnL hariannya tetap benar karena
+  `g_dailyPnL` EA diakumulasi sendiri di `CheckClose`).
+
+**Token per member (bukan satu token global):**
+- Setiap member VIP punya token bridge sendiri. Token dibuat di halaman `/ea`
+  (tombol "Buat Token Bridge") — yang disimpan server hanya **hash SHA-256**-nya.
+  Token mentah hanya ditampilkan **sekali** saat dibuat; salin ke input
+  `InpBridgeToken` di EA. Token yang hilang hanya bisa diganti lewat
+  "Regenerasi Token" (token lama langsung tidak berlaku).
+- EA member A yang polling dengan token A hanya menerima perintah member A dan
+  hanya terlihat status EA-nya sendiri. Member Pro, kedaluwarsa, atau suspend
+  tidak bisa memerintah (ditolak 403). Token tidak pernah dicatat di log.
+
+**Setup (sekali saja, di MT5 member):**
+1. Unduh file EA dari halaman `/ea` website, salin ke `MQL5/Experts`.
+2. MT5 → Tools → Options → Expert Advisors → centang "Allow WebRequest for
+   listed URL", tambahkan URL website (misal `https://xxx.vercel.app`).
+3. Pasang EA ke chart, isi `InpBridgeUrl` (URL website) dan `InpBridgeToken`
+   (token pribadi dari `/ea`). Compile (F7), backtest 3–6 bulan, aktifkan
+   Algo Trading.
+4. Setelah EA jalan, statusnya muncul di `/ea` — tombol Start/Stop di website
+   baru berpengaruh.
+
+**Batas jujur — baca dulu:**
+- Website hanya menghidupkan/mematikan trading di EA yang **sudah terpasang
+  dan berjalan di MT5** (VPS/PC member). Website **tidak bisa** menginstal atau
+  meluncurkan MT5 sendiri.
+- Kegagalan WebRequest (internet putus, server tidak merespons) tidak pernah
+  memblokir logika trading EA — hanya satu baris di log, tanpa retry storm.
+- Di Strategy Tester, bridge mati total (tidak ada jaringan di tester).
+- Bridge baru aktif setelah EA dicompile dan jalan di Windows (VPS/PC). Uji
+  live end-to-end belum bisa dilakukan dari VM ini.
+
+## E.C.T SNIPER ENTRY V3 — indikator sinyal (bukan EA)
+
+`ECT_SniperEntry_V3.mq5` adalah indikator dashboard gaya "E.C.T SNIPER ENTRY V3" dari screenshot: garis HalfTrend di chart, panah BUY/SELL, panel gelap berisi sinyal terakhir (entry, SL, TP1/TP2/TP3), statistik sinyal dari histori chart, dan info market (tren, garis HalfTrend, efisiensi tren, ATR, spread live).
+
+**Yang penting, dibaca dulu:**
+- Ini indikator saja — **tidak pernah buka trade**. Sinyal hanya tampil di chart + Alert/push kalau diaktifkan.
+- **Belum di-compile dan belum di-backtest di sini** — VM ini tidak punya MT5/MetaEditor. Harus compile dulu dengan F7 di MetaEditor (Windows). Kalau compiler menampilkan error, kirim teks errornya, nanti diperbaiki.
+- **MT5 di HP tidak bisa menjalankan indikator custom.** Sama seperti EA, indikator ini butuh MT5 desktop di Windows (VPS).
+- **NO REPAINT:** sinyal hanya dihitung dari bar yang sudah tutup (bar [1]), bukan bar yang sedang berjalan. Sinyal yang sudah muncul tidak akan pindah/hilang.
+- **Arah TP/SL sudah benar** (tidak meniru bug di screenshot): BUY → TP di atas entry, SL di bawah; SELL → TP di bawah entry, SL di atas. SL = garis HalfTrend di bar sinyal, dilebarkan minimal 1× ATR kalau terlalu rapat. TP1/TP2/TP3 = 1×/2×/3× jarak entry–SL (bisa diubah di input).
+- Statistik di panel itu **histori in-sample dari chart yang terlihat, bukan backtest** — angka TP-hit di masa lalu tidak menjamin hasil ke depan. Kalau satu bar menyentuh SL dan TP sekaligus, dihitung SL (konservatif).
+
+**Cara install:** copy file ke `MQL5/Indicators/` di folder data MT5 → buka di MetaEditor (F4) → tekan F7 untuk compile → di MT5, drag `ECT_SniperEntry_V3` dari Navigator > Indicators ke chart XAUUSD M30 (bisa dipakai di pair/timeframe lain). Alert sinyal: `InpAlertSignal = true`; push ke HP: `InpPushSignal = true` + aktifkan Tools > Options > Notifications di MT5.
+
+**Input utama:** `InpAmplitude` (2), `InpATRPeriod` (100), `InpHistoryBars` (500), `InpTP1Mult`/`InpTP2Mult`/`InpTP3Mult` (1/2/3), `InpMinR_ATR` (1.0), posisi panel (`InpPanelCorner`, `InpPanelX`, `InpPanelY`), warna, `InpShowArrows`, `InpAlertSignal`, `InpPushSignal`.
+
+## Files
+
+- `EnigmaSMC_EA.mq5` — the EA
+- `ECT_SniperEntry_V3.mq5` — the sniper dashboard indicator (signals only, no trading)
+- `README.md` — this file
+- `TELEGRAM_SETUP.md` — BotFather + chat id + commands

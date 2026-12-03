@@ -1,0 +1,1299 @@
+//+------------------------------------------------------------------+
+//|                                              EnigmaSMC_EA.mq5    |
+//|  Smart Money Concept + Volume Profile EA for MT5                   |
+//|  Cent account $10 (= 1,000 USC). Telegram controlled.             |
+//|                                                                    |
+//|  PIPELINE (ketat, 4 tahap):                                          |
+//|   ANALISA   — scan struktur + skor confluence /7 (bar tertutup saja) |
+//|   EKSEKUSI  — setup valid (skor >= 5 + searah bias H1 + filter      |
+//|               rezim & volatilitas lolos), menunggu kondisi entry     |
+//|   ENTRY     — posisi terbuka, SL/TP terpasang, breakeven di +1R      |
+//|   TP        — hasil: TP kena (atau SL kena — itu juga hasil)          |
+//|  Filter adaptif: ADX H1 (skip saat ranging), ATR vs rata-ratanya    |
+//|  (skip saat pasar mati atau meledak), veto bias H1, no-chase         |
+//|  (skip kalau harga sudah lari > 0.5 ATR dari bar sinyal).            |
+//|  Skor /7: bias H1 (EMA50) + BOS/CHoCH + sweep + OB retest + FVG    |
+//|  + volume + POC/Value Area. Masuk hanya skor >= 5, searah bias.    |
+//|  JUJUR: EA ini TIDAK menjanjikan profit dan TIDAK bisa               |
+//|  menghilangkan loss. Loss pasti terjadi. Tugas EA hanya mencari      |
+//|  setup dengan expectancy positif selama BANYAK trade — itu pun       |
+//|  baru terbukti lewat backtest, bukan janji. Jangan pakai uang        |
+//|  yang tidak siap hilang.
+//|   - Risk 1% per trade (lot computed from SL distance), NO          |
+//|     martingale / grid / hedging / averaging down                   |
+//|  HONEST LIMIT: on a $10 cent account the 0.01 minimum lot means   |
+//|  real risk per trade is often 10-20% of balance (see README).     |
+//|  If the minimum-lot risk exceeds InpMaxRiskPercent the EA skips    |
+//|  the trade and says so on the dashboard. Zero trades on a day      |
+//|  with no setup is CORRECT behaviour.                               |
+//|  No news API is used. Telegram via WebRequest to api.telegram.org  |
+//|  (add it to MT5 Tools > Options > Expert Advisors > WebRequest).   |
+//|  BRIDGE WEBSITE <-> EA (v1.11): EA melaporkan status ke website     |
+//|  (POST /api/ea/heartbeat tiap InpHeartbeatSec) dan mengambil         |
+//|  perintah Start/Stop/Close dari website (GET /api/ea/command).      |
+//|  Aktif hanya bila InpBridgeUrl + InpBridgeToken diisi — tokennya     |
+//|  adalah token bridge PRIBADI member (dibuat di halaman /ea website, |
+//|  hanya hash-nya yang disimpan server). Website tidak bisa            |
+//|  menjalankan MT5; EA harus sudah jalan di VPS/PC member.            |
+//+------------------------------------------------------------------+
+#property copyright "EnigmaSMC_EA — paper/demo first, no profit promise"
+#property version   "1.11"
+#property strict
+
+#include <Trade\Trade.mqh>
+
+//--- inputs: Telegram
+input string InpTelegramToken   = "";          // Telegram bot token (from BotFather)
+input string InpTelegramChatId  = "";          // Telegram chat id (your user id)
+input int    InpTelegramPollSec = 5;           // Telegram poll interval (seconds)
+input bool   InpStartEnabled    = false;       // Start trading enabled (true = trade without waiting for /start; use true ONLY for backtests)
+//--- inputs: bridge website <-> EA (jembatan ke terminal E.C.T)
+//   Kosong = bridge MATI (perilaku lama, Telegram saja). Isi URL + token
+//   agar EA melaporkan status ke website dan menerima perintah Start/Stop
+//   dari halaman /ea. Token = token bridge PRIBADI member (dibuat di /ea).
+input string InpBridgeUrl    = "";          // URL dasar website, misal https://xxx.vercel.app (tanpa / di akhir)
+input string InpBridgeToken  = "";          // Token bridge pribadi member (dari halaman /ea)
+input int    InpHeartbeatSec = 30;          // Interval heartbeat ke website (detik)
+//--- inputs: risk (cent account, balance ~1,000 USC)
+input double InpRiskPercent     = 1.0;         // Risk % of balance per trade (target)
+input double InpMaxRiskPercent  = 20.0;        // Max REAL risk % allowed (min-lot floor) — skip trade if above
+input double InpMinLot          = 0.01;        // Minimum lot
+input double InpMaxLot          = 0.05;        // Maximum lot (cent account cap)
+input ulong  InpMagic           = 20261123;    // Magic number (EA manages only its own trades)
+input int    InpMaxTradesPerDay = 3;           // Max trades per day
+input double InpDailyLossPct    = 3.0;         // Daily loss limit % of equity — stops trading for the day
+input double InpRR              = 1.5;         // Minimum reward:risk for TP
+input bool   InpUseBreakeven    = true;        // Move SL to breakeven at +1R
+//--- inputs: strategy
+input int    InpMinScore        = 5;           // Minimum confluence score to enter (of 7)
+input int    InpATRPeriod       = 14;          // ATR period
+input int    InpProfileBars     = 100;         // Volume Profile lookback (M15 bars)
+input int    InpEMAPeriod       = 50;          // H1 bias EMA period
+//--- inputs: filters
+input int    InpMaxSpreadPoints = 30;          // Max spread in points (0 = no limit)
+input bool   InpUseSession      = true;        // Trade only in session hours
+input int    InpSessionStartGMT = 7;           // Session start hour (GMT)
+input int    InpSessionEndGMT   = 20;          // Session end hour (GMT)
+//--- inputs: adaptive filters (ANALISA > EKSEKUSI — jangan entry ngawur)
+input int    InpMinADX          = 20;          // Min ADX H1 untuk entry (0 = filter mati; < 20 = ranging/choppy, skip)
+input int    InpADXPeriod       = 14;          // ADX period (H1)
+input double InpATRMinRatio     = 0.6;         // Min ATR / rata-rata ATR (di bawah ini pasar mati, skip)
+input double InpATRMaxRatio     = 1.8;         // Max ATR / rata-rata ATR (di atas ini pasar meledak, skip)
+input int    InpATRSMAPeriod    = 50;          // Bar untuk rata-rata ATR
+input double InpMaxChaseATR     = 0.5;         // Max jarak entry dari close bar sinyal, dalam ATR (0 = no-chase mati)
+
+//--- dashboard states
+enum EnigmaState
+{
+   STATE_SCAN,      // looking for structure
+   STATE_ANALISA,   // setup forming (score 1-4) or blocked by a filter
+   STATE_EKSEKUSI,  // setup VALIDATED (score + bias + filters OK), waiting for entry conditions
+   STATE_ENTRY,     // position open
+   STATE_TP,        // last close was TP
+   STATE_SL,        // last close was SL
+   STATE_STOPPED    // /stop or daily limit
+};
+
+//--- globals
+CTrade   trade;
+int      hATR = INVALID_HANDLE;
+int      hEMA = INVALID_HANDLE;
+int      hADX = INVALID_HANDLE;
+bool     g_tradingEnabled = false;   // starts STOPPED until /start (safe default)
+EnigmaState g_state = STATE_STOPPED;
+MqlRates g_m15[];
+MqlRates g_h1[];
+int      g_m15Count = 0;
+int      g_h1Count  = 0;
+long     g_lastUpdateId = 0;
+ulong    g_openTicket = 0;
+double   g_openEntry = 0.0;
+double   g_openSL = 0.0;
+double   g_openTP = 0.0;
+int      g_openDir = 0;              // +1 long, -1 short
+int      g_tradesToday = 0;
+double   g_dailyPnL = 0.0;           // in account currency (USC on cent)
+int      g_currentDay = -1;
+bool     g_dailyLimitHit = false;
+double   g_dayStartEquity = 0.0;
+string   g_lastEvent = "EA loaded — send /start in Telegram";
+int      g_scoreLong = 0;
+int      g_scoreShort = 0;
+string   g_scoreTextLong = "";
+string   g_scoreTextShort = "";
+double   g_atr = 0.0;
+double   g_adx = 0.0;            // H1 ADX (last closed bar) — regime filter
+double   g_atrSMA = 0.0;         // ATR average over InpATRSMAPeriod closed bars
+double   g_atrRatio = 0.0;       // g_atr / g_atrSMA — volatility filter
+datetime g_signalBarTime = 0;    // time of the M15 bar where the current setup last validated
+int      g_signalDir = 0;        // +1 long, -1 short (of the validated setup)
+int      g_signalScore = 0;      // score of the validated setup
+int      g_bias = 0;                 // +1 bullish, -1 bearish, 0 none
+double   g_poc = 0.0, g_vah = 0.0, g_val = 0.0;
+datetime g_resultTime = 0;        // when the last TP/SL was recorded (shown for 60s)
+datetime g_lastBridgeBeat = 0;    // last heartbeat sent to the website (bridge)
+
+//+------------------------------------------------------------------+
+//| Helpers                                                          |
+//+------------------------------------------------------------------+
+string StateText(EnigmaState st)
+{
+   switch(st)
+   {
+      case STATE_SCAN:     return "SCAN";
+      case STATE_ANALISA:  return "ANALISA";
+      case STATE_EKSEKUSI: return "EKSEKUSI";
+      case STATE_ENTRY:    return "ENTRY";
+      case STATE_TP:       return "TP HIT";
+      case STATE_SL:       return "SL HIT";
+      case STATE_STOPPED:  return "STOPPED";
+   }
+   return "?";
+}
+
+color StateColor(EnigmaState st)
+{
+   switch(st)
+   {
+      case STATE_SCAN:     return clrGray;
+      case STATE_ANALISA:  return clrYellow;
+      case STATE_EKSEKUSI: return clrOrange;
+      case STATE_ENTRY:    return clrDodgerBlue;
+      case STATE_TP:       return clrLime;
+      case STATE_SL:       return clrRed;
+      case STATE_STOPPED:  return clrGray;
+   }
+   return clrWhite;
+}
+
+string UrlEncode(const string s)
+{
+   string r = s;
+   StringReplace(r, "%", "%25");
+   StringReplace(r, " ", "%20");
+   StringReplace(r, "\n", "%0A");
+   StringReplace(r, "\r", "");
+   StringReplace(r, "&", "%26");
+   StringReplace(r, "?", "%3F");
+   StringReplace(r, "=", "%3D");
+   StringReplace(r, "+", "%2B");
+   StringReplace(r, "#", "%23");
+   StringReplace(r, "/", "%2F");
+   StringReplace(r, ":", "%3A");
+   StringReplace(r, "\"", "%22");
+   StringReplace(r, "'", "%27");
+   return r;
+}
+
+bool TelegramEnabled()
+{
+   if(MQLInfoInteger(MQL_TESTER)) return false;   // no network in Strategy Tester
+   return (InpTelegramToken != "" && InpTelegramChatId != "");
+}
+
+void SendTelegram(const string msg)
+{
+   if(!TelegramEnabled()) return;
+   string url = "https://api.telegram.org/bot" + InpTelegramToken +
+                "/sendMessage?chat_id=" + InpTelegramChatId +
+                "&text=" + UrlEncode(msg);
+   char data[];
+   char result[];
+   string headers;
+   int res = WebRequest("GET", url, "", 5000, data, result, headers);
+   if(res != 200)
+      Print("Telegram send failed, HTTP ", res);
+}
+
+// Extract a long integer after a key in a JSON string; -1 if not found
+long JsonLong(const string json, const string key)
+{
+   int p = StringFind(json, key);
+   if(p < 0) return -1;
+   int i = p + StringLen(key);
+   while(i < StringLen(json) && (json[i] == ' ' || json[i] == ':')) i++;
+   string num = "";
+   while(i < StringLen(json) && ((json[i] >= '0' && json[i] <= '9') || json[i] == '-'))
+   {
+      num += json[i];
+      i++;
+   }
+   if(num == "") return -1;
+   return StringToInteger(num);
+}
+
+string JsonTextAfter(const string json, const string key)
+{
+   int p = StringFind(json, key);
+   if(p < 0) return "";
+   int i = p + StringLen(key);
+   string out = "";
+   while(i < StringLen(json) && json[i] != '"')
+   {
+      if(json[i] == '\\' && i + 1 < StringLen(json))
+      {
+         i++;
+         if(json[i] == 'n') out += "\n";
+         else out += json[i];
+      }
+      else out += json[i];
+      i++;
+   }
+   return out;
+}
+
+//+------------------------------------------------------------------+
+//| Telegram polling (OnTimer)                                       |
+//+------------------------------------------------------------------+
+void PollTelegram()
+{
+   if(!TelegramEnabled()) return;
+   string url = "https://api.telegram.org/bot" + InpTelegramToken +
+                "/getUpdates?offset=" + IntegerToString(g_lastUpdateId + 1) +
+                "&timeout=2";
+   char data[];
+   char result[];
+   string headers;
+   int res = WebRequest("GET", url, "", 5000, data, result, headers);
+   if(res != 200) return;
+   string body = CharArrayToString(result);
+   // Process each update_id in the batch (simple scan, newest last wins)
+   int pos = 0;
+   while(true)
+   {
+      int p = StringFind(body, "\"update_id\":", pos);
+      if(p < 0) break;
+      long uid = JsonLong(StringSubstr(body, p, 200), "\"update_id\":");
+      if(uid > g_lastUpdateId) g_lastUpdateId = uid;
+      // text of this update (search forward from p)
+      string chunk = StringSubstr(body, p, 2000);
+      string text = JsonTextAfter(chunk, "\"text\":\"");
+      long chatId = JsonLong(chunk, "\"chat\":{\"id\":");
+      pos = p + 12;
+      if(text == "" || chatId < 0) continue;
+      if(InpTelegramChatId != "" && chatId != StringToInteger(InpTelegramChatId))
+         continue;   // ignore messages from other chats
+      HandleCommand(text);
+   }
+}
+
+void HandleCommand(const string cmd)
+{
+   if(cmd == "/start")
+   {
+      g_tradingEnabled = true;
+      g_dailyLimitHit = false;
+      g_state = STATE_SCAN;
+      g_lastEvent = "Telegram /start — trading ENABLED";
+      Print(g_lastEvent);
+      SendTelegram("EnigmaSMC EA: STARTED\nSymbol: " + _Symbol +
+                   "\nTrading enabled. Looking for setups (score >= " +
+                   IntegerToString(InpMinScore) + "/7).");
+   }
+   else if(cmd == "/stop")
+   {
+      g_tradingEnabled = false;
+      g_state = STATE_STOPPED;
+      g_lastEvent = "Telegram /stop — trading DISABLED (open positions kept)";
+      Print(g_lastEvent);
+      SendTelegram("EnigmaSMC EA: STOPPED\nNo new entries. Open positions are kept and still managed (breakeven / TP / SL).");
+   }
+   else if(cmd == "/close")
+   {
+      CloseOwnPosition("Telegram /close");
+   }
+   else if(cmd == "/status")
+   {
+      SendTelegram(DashboardText());
+   }
+}
+
+//+------------------------------------------------------------------+
+//| Bridge website <-> EA (v1.11)                                    |
+//| MT5 EA tidak punya API inbound — EA yang menjangkau keluar:       |
+//| heartbeat POST ke website tiap InpHeartbeatSec, lalu polling      |
+//| GET perintah Start/Stop/Close. Perintah dieksekusi lewat          |
+//| HandleCommand yang sama dengan perintah Telegram, jadi perilakunya |
+//| identik. Bridge MATI bila InpBridgeUrl / InpBridgeToken kosong.   |
+//| Kegagalan WebRequest tidak pernah memblokir logika trading        |
+//| (OnTick): hanya satu baris Print, tanpa retry storm.              |
+//+------------------------------------------------------------------+
+bool BridgeEnabled()
+{
+   if(MQLInfoInteger(MQL_TESTER)) return false;   // no network in Strategy Tester
+   return (InpBridgeUrl != "" && InpBridgeToken != "");
+}
+
+string BridgeHeaders()
+{
+   return "Content-Type: application/json\r\nX-EA-TOKEN: " + InpBridgeToken + "\r\n";
+}
+
+// Hapus karakter yang bisa merusak JSON dari sebuah string (kutip, newline).
+string JsonEscape(const string s)
+{
+   string r = s;
+   StringReplace(r, "\"", "'");
+   StringReplace(r, "\n", " ");
+   StringReplace(r, "\r", "");
+   return r;
+}
+
+void SendHeartbeat()
+{
+   if(!BridgeEnabled()) return;
+   ulong t;
+   bool hasPos = HasOwnPosition(t);
+   string posJson = "null";
+   if(hasPos)
+   {
+      int pdir = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? 1 : -1;
+      posJson = StringFormat(
+         "{\"ticket\":%I64u,\"symbol\":\"%s\",\"dir\":%d,\"lot\":%s,\"entry\":%s,\"sl\":%s,\"tp\":%s,\"profit\":%s}",
+         t,
+         _Symbol,
+         pdir,
+         DoubleToString(PositionGetDouble(POSITION_VOLUME), 2),
+         DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN), _Digits),
+         DoubleToString(PositionGetDouble(POSITION_SL), _Digits),
+         DoubleToString(PositionGetDouble(POSITION_TP), _Digits),
+         DoubleToString(PositionGetDouble(POSITION_PROFIT), 2));
+   }
+   // Trade terakhir yang tertutup (untuk riwayat P&L di website).
+   string lastClosedJson = "null";
+   ulong lcTicket; string lcSym; int lcDir; double lcLot, lcProfit; datetime lcTime;
+   if(LastClosedTrade(lcTicket, lcSym, lcDir, lcLot, lcProfit, lcTime))
+   {
+      lastClosedJson = StringFormat(
+         "{\"ticket\":%I64u,\"symbol\":\"%s\",\"dir\":%d,\"lot\":%s,\"profit\":%s,\"closeTime\":%I64d}",
+         lcTicket, lcSym, lcDir,
+         DoubleToString(lcLot, 2), DoubleToString(lcProfit, 2), (long)lcTime);
+   }
+   string json = StringFormat(
+      "{\"magic\":%I64u,\"version\":\"1.11\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\","
+      "\"balance\":%s,\"equity\":%s,\"margin\":%s,\"freeMargin\":%s,\"marginLevel\":%s,\"floatingPnL\":%s,"
+      "\"tradesToday\":%d,\"dailyPnL\":%s,\"lastClosedPnL\":%s,"
+      "\"lastEvent\":\"%s\",\"reportedAt\":\"%s\",\"position\":%s,\"lastClosed\":%s}",
+      InpMagic,
+      _Symbol,
+      g_tradingEnabled ? "true" : "false",
+      StateText(g_state),
+      DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2),
+      DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2),
+      DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN), 2),
+      DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE), 2),
+      DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_LEVEL), 2),
+      DoubleToString(OpenPositionProfit(), 2),
+      g_tradesToday,
+      DoubleToString(g_dailyPnL, 2),
+      DoubleToString(LastClosedDealProfit(), 2),
+      JsonEscape(g_lastEvent),
+      TimeToString(TimeCurrent(), TIME_DATE | TIME_SECONDS),
+      posJson,
+      lastClosedJson);
+   char data[];
+   char result[];
+   string headers;
+   StringToCharArray(json, data);
+   // StringToCharArray menyertakan byte NUL penutup — buang supaya body
+   // JSON tidak rusak di server.
+   if(ArraySize(data) > 0 && data[ArraySize(data) - 1] == 0)
+      ArrayResize(data, ArraySize(data) - 1);
+   string url = InpBridgeUrl + "/api/ea/heartbeat";
+   int res = WebRequest("POST", url, BridgeHeaders(), 5000, data, result, headers);
+   if(res != 200)
+      Print("Bridge heartbeat gagal, HTTP ", res, " (", url, ")");
+}
+
+void PollBridgeCommand()
+{
+   if(!BridgeEnabled()) return;
+   char data[];
+   char result[];
+   string headers;
+   string url = InpBridgeUrl + "/api/ea/command";
+   int res = WebRequest("GET", url, BridgeHeaders(), 5000, data, result, headers);
+   if(res != 200)
+   {
+      Print("Bridge poll perintah gagal, HTTP ", res, " (", url, ")");
+      return;
+   }
+   string body = CharArrayToString(result);
+   string action = JsonTextAfter(body, "\"action\":\"");
+   if(action == "start" || action == "stop" || action == "close")
+   {
+      Print("Bridge command: ", action, " (dari website)");
+      HandleCommand("/" + action);
+   }
+}
+
+//+------------------------------------------------------------------+
+//| Market data                                                      |
+//+------------------------------------------------------------------+
+bool RefreshData()
+{
+   g_m15Count = CopyRates(_Symbol, PERIOD_M15, 0, 130, g_m15);
+   g_h1Count  = CopyRates(_Symbol, PERIOD_H1,  0, 80,  g_h1);
+   if(g_m15Count < 60 || g_h1Count < 55) return false;
+   double atrBuf[];
+   if(CopyBuffer(hATR, 0, 1, 1, atrBuf) != 1) return false;  // last closed bar
+   g_atr = atrBuf[0];
+   if(g_atr <= 0) return false;
+   double adxBuf[];
+   if(CopyBuffer(hADX, 0, 1, 1, adxBuf) != 1) return false;  // last closed H1 bar
+   g_adx = adxBuf[0];
+   // ATR average over closed bars (volatility filter)
+   double atrHist[];
+   int nHist = CopyBuffer(hATR, 0, 1, InpATRSMAPeriod, atrHist);
+   g_atrSMA = 0.0;
+   g_atrRatio = 0.0;
+   if(nHist >= 20)
+   {
+      double sum = 0.0;
+      for(int i = 0; i < nHist; i++) sum += atrHist[i];
+      g_atrSMA = sum / nHist;
+      if(g_atrSMA > 0) g_atrRatio = g_atr / g_atrSMA;
+   }
+   return true;
+}
+
+double LastClosedH1Close()
+{
+   return g_h1[1].close;   // index 0 = current (incomplete) bar
+}
+
+double H1EMA()
+{
+   double buf[];
+   if(CopyBuffer(hEMA, 0, 1, 1, buf) != 1) return 0.0;
+   return buf[0];
+}
+
+// Most recent swing high/low over closed M15 bars (fractal, 2 bars each side)
+double LastSwingHigh(int &outIdx)
+{
+   outIdx = -1;
+   for(int i = 2; i < g_m15Count - 2 && i < 60; i++)
+   {
+      if(g_m15[i].high > g_m15[i-1].high && g_m15[i].high > g_m15[i+1].high &&
+         g_m15[i].high >= g_m15[i-2].high && g_m15[i].high >= g_m15[i+2].high)
+      {
+         outIdx = i;
+         return g_m15[i].high;
+      }
+   }
+   return 0.0;
+}
+
+double LastSwingLow(int &outIdx)
+{
+   outIdx = -1;
+   for(int i = 2; i < g_m15Count - 2 && i < 60; i++)
+   {
+      if(g_m15[i].low < g_m15[i-1].low && g_m15[i].low < g_m15[i+1].low &&
+         g_m15[i].low <= g_m15[i-2].low && g_m15[i].low <= g_m15[i+2].low)
+      {
+         outIdx = i;
+         return g_m15[i].low;
+      }
+   }
+   return 0.0;
+}
+
+// Volume Profile: POC + Value Area (70%) over last InpProfileBars M15 bars
+bool CalcVolumeProfile(double &poc, double &vah, double &val)
+{
+   int count = (int)MathMin((double)InpProfileBars, (double)(g_m15Count - 1));
+   if(count < 30) return false;
+   double lo = DBL_MAX, hi = -DBL_MAX, total = 0.0;
+   for(int i = 1; i <= count; i++)
+   {
+      lo = MathMin(lo, g_m15[i].low);
+      hi = MathMax(hi, g_m15[i].high);
+      total += (double)g_m15[i].tick_volume;
+   }
+   if(hi <= lo || total <= 0) return false;
+   const int bins = 20;
+   double vol[20];
+   ArrayInitialize(vol, 0.0);
+   double step = (hi - lo) / bins;
+   for(int i = 1; i <= count; i++)
+   {
+      int b = (int)((g_m15[i].close - lo) / step);
+      if(b < 0) b = 0;
+      if(b > bins - 1) b = bins - 1;
+      vol[b] += (double)g_m15[i].tick_volume;
+   }
+   int pocBin = 0;
+   for(int b = 1; b < bins; b++) if(vol[b] > vol[pocBin]) pocBin = b;
+   poc = lo + (pocBin + 0.5) * step;
+   double target = total * 0.70, acc = vol[pocBin];
+   int up = pocBin, dn = pocBin;
+   while(acc < target && (up < bins - 1 || dn > 0))
+   {
+      double upV = (up < bins - 1) ? vol[up + 1] : -1.0;
+      double dnV = (dn > 0) ? vol[dn - 1] : -1.0;
+      if(upV >= dnV) { up++; acc += upV; }
+      else          { dn--; acc += dnV; }
+   }
+   vah = lo + (up + 1) * step;
+   val = lo + dn * step;
+   return true;
+}
+
+bool VolumeConfirmed()
+{
+   double sum = 0.0;
+   for(int i = 1; i <= 20; i++) sum += (double)g_m15[i].tick_volume;
+   double sma = sum / 20.0;
+   return ((double)g_m15[1].tick_volume > sma);
+}
+
+//+------------------------------------------------------------------+
+//| Confluence scoring (long and short, symmetric)                   |
+//| Components: bias, BOS/CHoCH, sweep, OB retest, FVG, volume, POC  |
+//+------------------------------------------------------------------+
+void ComputeScores()
+{
+   g_scoreLong = 0;
+   g_scoreShort = 0;
+   g_bias = 0;
+   double ema = H1EMA();
+   double h1Close = LastClosedH1Close();
+   if(ema > 0)
+      g_bias = (h1Close > ema) ? 1 : -1;
+
+   int idxH = -1, idxL = -1;
+   double swingH = LastSwingHigh(idxH);
+   double swingL = LastSwingLow(idxL);
+   double point = _Point;
+   double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+
+   // --- BOS / CHoCH: a closed M15 bar breaks the last swing
+   bool bosLong = false, bosShort = false;
+   if(swingH > 0)
+      for(int i = 1; i <= 3; i++) if(g_m15[i].close > swingH) bosLong = true;
+   if(swingL > 0)
+      for(int i = 1; i <= 3; i++) if(g_m15[i].close < swingL) bosShort = true;
+
+   // --- Liquidity sweep: wick beyond a swing, close back inside
+   bool sweepLong = false, sweepShort = false;   // sweepLong = lows swept (bullish)
+   if(swingL > 0)
+      for(int i = 1; i <= 4; i++)
+         if(g_m15[i].low < swingL - 2 * point && g_m15[i].close > swingL) sweepLong = true;
+   if(swingH > 0)
+      for(int i = 1; i <= 4; i++)
+         if(g_m15[i].high > swingH + 2 * point && g_m15[i].close < swingH) sweepShort = true;
+
+   // --- Order block retest: last opposing candle before the BOS bar, price back in its range
+   bool obLong = false, obShort = false;
+   double obLongHigh = 0, obLongLow = 0, obShortHigh = 0, obShortLow = 0;
+   if(bosLong && idxH > 0)
+   {
+      for(int j = idxH + 1; j <= idxH + 10 && j < g_m15Count; j++)
+      {
+         if(g_m15[j].close < g_m15[j].open)   // last bearish candle before the break
+         {
+            obLongHigh = g_m15[j].high; obLongLow = g_m15[j].low;
+            break;
+         }
+      }
+      if(obLongHigh > 0)
+         for(int i = 1; i <= 10; i++)
+            if(g_m15[i].low <= obLongHigh + g_atr * 0.2 && g_m15[i].low >= obLongLow - g_atr * 0.2)
+               obLong = true;
+   }
+   if(bosShort && idxL > 0)
+   {
+      for(int j = idxL + 1; j <= idxL + 10 && j < g_m15Count; j++)
+      {
+         if(g_m15[j].close > g_m15[j].open)
+         {
+            obShortHigh = g_m15[j].high; obShortLow = g_m15[j].low;
+            break;
+         }
+      }
+      if(obShortHigh > 0)
+         for(int i = 1; i <= 10; i++)
+            if(g_m15[i].high >= obShortLow - g_atr * 0.2 && g_m15[i].high <= obShortHigh + g_atr * 0.2)
+               obShort = true;
+   }
+
+   // --- Fair Value Gap (3-candle gap) in the last 8 closed bars
+   bool fvgLong = false, fvgShort = false;
+   for(int i = 1; i <= 8 && i + 2 < g_m15Count; i++)
+   {
+      if(g_m15[i].low > g_m15[i+2].high) fvgLong = true;    // bullish gap
+      if(g_m15[i].high < g_m15[i+2].low) fvgShort = true;   // bearish gap
+   }
+
+   bool volOk = VolumeConfirmed();
+   bool pocOk = CalcVolumeProfile(g_poc, g_vah, g_val);
+   // POC/VA confluence: price inside the value area (or within 0.5 ATR of POC)
+   bool pocLong = false, pocShort = false;
+   if(pocOk)
+   {
+      pocLong  = (bid >= g_val && bid <= g_vah + g_atr * 0.5);
+      pocShort = (ask >= g_val - g_atr * 0.5 && ask <= g_vah);
+   }
+
+   if(g_bias == 1)  g_scoreLong++;
+   if(g_bias == -1) g_scoreShort++;
+   if(bosLong)  g_scoreLong++;
+   if(bosShort) g_scoreShort++;
+   if(sweepLong)  g_scoreLong++;
+   if(sweepShort) g_scoreShort++;
+   if(obLong)  g_scoreLong++;
+   if(obShort) g_scoreShort++;
+   if(fvgLong)  g_scoreLong++;
+   if(fvgShort) g_scoreShort++;
+   if(volOk)
+   {
+      // volume confirms the bias direction only (last closed bar direction)
+      if(g_bias == 1 && g_m15[1].close > g_m15[1].open) g_scoreLong++;
+      if(g_bias == -1 && g_m15[1].close < g_m15[1].open) g_scoreShort++;
+   }
+   if(pocLong)  g_scoreLong++;
+   if(pocShort) g_scoreShort++;
+
+   g_scoreTextLong = StringFormat("Bias:%s BOS:%s Sweep:%s OB:%s FVG:%s Vol:%s POC:%s",
+      (g_bias == 1 ? "Y" : "-"), (bosLong ? "Y" : "-"), (sweepLong ? "Y" : "-"),
+      (obLong ? "Y" : "-"), (fvgLong ? "Y" : "-"),
+      (volOk && g_bias == 1 ? "Y" : "-"), (pocLong ? "Y" : "-"));
+   g_scoreTextShort = StringFormat("Bias:%s BOS:%s Sweep:%s OB:%s FVG:%s Vol:%s POC:%s",
+      (g_bias == -1 ? "Y" : "-"), (bosShort ? "Y" : "-"), (sweepShort ? "Y" : "-"),
+      (obShort ? "Y" : "-"), (fvgShort ? "Y" : "-"),
+      (volOk && g_bias == -1 ? "Y" : "-"), (pocShort ? "Y" : "-"));
+}
+
+//+------------------------------------------------------------------+
+//| Risk / lot sizing                                                |
+//+------------------------------------------------------------------+
+double CalcLot(double slDistancePoints, double &outActualRiskPct)
+{
+   outActualRiskPct = 0.0;
+   double balance = AccountInfoDouble(ACCOUNT_BALANCE);
+   if(balance <= 0 || slDistancePoints <= 0) return 0.0;
+   double tickValue = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
+   double tickSize  = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
+   if(tickValue <= 0 || tickSize <= 0) return 0.0;
+   double riskMoney = balance * InpRiskPercent / 100.0;
+   double lossPerLot = (slDistancePoints * _Point / tickSize) * tickValue;
+   if(lossPerLot <= 0) return 0.0;
+   double lot = riskMoney / lossPerLot;
+   double lotStep = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
+   double minLot = MathMax(SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN), InpMinLot);
+   double maxLot = MathMin(SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX), InpMaxLot);
+   if(lotStep > 0) lot = MathFloor(lot / lotStep) * lotStep;
+   if(lot < minLot) lot = minLot;
+   if(lot > maxLot) lot = maxLot;
+   // REAL risk at the lot actually used (min-lot floor can make it much bigger than InpRiskPercent)
+   double lossAtLot = lossPerLot * lot;
+   outActualRiskPct = lossAtLot / balance * 100.0;
+   return NormalizeDouble(lot, 2);
+}
+
+bool SpreadOK()
+{
+   if(InpMaxSpreadPoints <= 0) return true;
+   double spread = (SymbolInfoDouble(_Symbol, SYMBOL_ASK) -
+                    SymbolInfoDouble(_Symbol, SYMBOL_BID)) / _Point;
+   return (spread <= InpMaxSpreadPoints);
+}
+
+bool SessionOK()
+{
+   if(!InpUseSession) return true;
+   MqlDateTime dt;
+   TimeToStruct(TimeGMT(), dt);
+   if(InpSessionStartGMT <= InpSessionEndGMT)
+      return (dt.hour >= InpSessionStartGMT && dt.hour < InpSessionEndGMT);
+   return (dt.hour >= InpSessionStartGMT || dt.hour < InpSessionEndGMT);
+}
+
+//+------------------------------------------------------------------+
+//| Adaptive filters (ANALISA > EKSEKUSI) — closed bars only          |
+//+------------------------------------------------------------------+
+// Bias-aligned setup with score >= minimum. This is the trend-
+// alignment VETO: a setup against the H1 bias can never qualify,
+// no matter how high its score is.
+bool QualSetup(int &dir, int &score)
+{
+   dir = 0; score = 0;
+   if(g_bias == 1 && g_scoreLong >= InpMinScore)  { dir = 1;  score = g_scoreLong; }
+   if(g_bias == -1 && g_scoreShort >= InpMinScore){ dir = -1; score = g_scoreShort; }
+   return (dir != 0);
+}
+
+// Re-validate the setup on every new closed M15 bar. The setup is
+// only "live" while it still qualifies on the LATEST closed bar —
+// a signal from an old bar that the market has since invalidated
+// can never be entered.
+void TrackSetup()
+{
+   int dir = 0, score = 0;
+   if(QualSetup(dir, score))
+   {
+      g_signalBarTime = g_m15[1].time;
+      g_signalDir = dir;
+      g_signalScore = score;
+   }
+}
+
+// Regime filter: skip when H1 ADX is below the threshold — the market
+// is ranging/choppy and SMC setups fail most often there.
+bool RegimeOK()
+{
+   if(InpMinADX <= 0) return true;   // filter off
+   return (g_adx >= (double)InpMinADX);
+}
+
+// Volatility filter: skip when current ATR is far outside its own
+// recent range — too dead (no movement to reach TP) or exploding
+// (news spike / abnormal move). Needs >= 20 bars of ATR history,
+// otherwise the filter stays open (not enough data yet).
+bool VolatilityOK()
+{
+   if(g_atrSMA <= 0) return true;
+   return (g_atrRatio >= InpATRMinRatio && g_atrRatio <= InpATRMaxRatio);
+}
+
+// Freshness: the setup must have validated on the latest closed bar.
+bool SetupFresh()
+{
+   return (g_signalDir != 0 && g_signalBarTime == g_m15[1].time);
+}
+
+// No-chase rule: skip if the current price already ran far past the
+// signal bar's close. dist <= 0 (price moved in our favour) passes.
+bool ChaseOK(const int dir)
+{
+   if(InpMaxChaseATR <= 0) return true;   // rule off
+   double refPrice = g_m15[1].close;
+   double dist = (dir == 1) ? (SymbolInfoDouble(_Symbol, SYMBOL_ASK) - refPrice)
+                            : (refPrice - SymbolInfoDouble(_Symbol, SYMBOL_BID));
+   return (dist <= InpMaxChaseATR * g_atr);
+}
+
+// Block reason: shown on the dashboard + Experts log, printed only
+// when the reason CHANGES (so a blocked day does not spam the log).
+void SetBlockReason(const string reason)
+{
+   if(reason != g_lastEvent)
+   {
+      g_lastEvent = reason;
+      Print(reason);
+   }
+}
+
+//+------------------------------------------------------------------+
+//| Position handling (magic-number checked)                         |
+//+------------------------------------------------------------------+
+bool HasOwnPosition(ulong &ticket)
+{
+   ticket = 0;
+   if(!PositionSelect(_Symbol)) return false;
+   if(PositionGetInteger(POSITION_MAGIC) != (long)InpMagic) return false;
+   ticket = (ulong)PositionGetInteger(POSITION_TICKET);
+   return true;
+}
+
+double OpenPositionProfit()
+{
+   ulong t;
+   if(!HasOwnPosition(t)) return 0.0;
+   return PositionGetDouble(POSITION_PROFIT);
+}
+
+void CloseOwnPosition(const string reason)
+{
+   ulong t;
+   if(!HasOwnPosition(t)) return;
+   trade.SetExpertMagicNumber(InpMagic);
+   if(trade.PositionClose(t))
+   {
+      g_lastEvent = "Position closed: " + reason;
+      SendTelegram("EnigmaSMC EA: position closed\n" + reason + "\nSymbol: " + _Symbol);
+   }
+   else
+      Print("PositionClose failed: ", trade.ResultRetcodeDescription());
+}
+
+// Profit of the most recent closed deal of this EA (for daily P/L + TP/SL detection)
+double LastClosedDealProfit()
+{
+   datetime to = TimeCurrent();
+   datetime from = to - 86400;
+   if(!HistorySelect(from, to)) return 0.0;
+   uint total = HistoryDealsTotal();
+   for(int i = (int)total - 1; i >= 0; i--)
+   {
+      ulong deal = HistoryDealGetTicket(i);
+      if(deal == 0) continue;
+      if(HistoryDealGetInteger(deal, DEAL_MAGIC) != (long)InpMagic) continue;
+      if(HistoryDealGetInteger(deal, DEAL_ENTRY) != DEAL_ENTRY_OUT) continue;
+      return HistoryDealGetDouble(deal, DEAL_PROFIT);
+   }
+   return 0.0;
+}
+
+// Detail trade terakhir yang tertutup (untuk riwayat P&L di website).
+// false bila tidak ada deal tertutup dalam 24 jam terakhir.
+// dir: +1 = posisi LONG (deal keluar SELL), -1 = posisi SHORT (deal keluar BUY).
+bool LastClosedTrade(ulong &ticket, string &sym, int &dir, double &lot, double &profit, datetime &closeTime)
+{
+   ticket = 0; sym = ""; dir = 0; lot = 0.0; profit = 0.0; closeTime = 0;
+   datetime to = TimeCurrent();
+   datetime from = to - 86400;
+   if(!HistorySelect(from, to)) return false;
+   uint total = HistoryDealsTotal();
+   for(int i = (int)total - 1; i >= 0; i--)
+   {
+      ulong deal = HistoryDealGetTicket(i);
+      if(deal == 0) continue;
+      if(HistoryDealGetInteger(deal, DEAL_MAGIC) != (long)InpMagic) continue;
+      if(HistoryDealGetInteger(deal, DEAL_ENTRY) != DEAL_ENTRY_OUT) continue;
+      ticket = deal;
+      sym = HistoryDealGetString(deal, DEAL_SYMBOL);
+      dir = (HistoryDealGetInteger(deal, DEAL_TYPE) == DEAL_TYPE_SELL) ? 1 : -1;
+      lot = HistoryDealGetDouble(deal, DEAL_VOLUME);
+      profit = HistoryDealGetDouble(deal, DEAL_PROFIT);
+      closeTime = (datetime)HistoryDealGetInteger(deal, DEAL_TIME);
+      return true;
+   }
+   return false;
+}
+
+//+------------------------------------------------------------------+
+//| Entry                                                            |
+//+------------------------------------------------------------------+
+void TryEntry()
+{
+   if(!g_tradingEnabled || g_dailyLimitHit) return;
+   if(g_tradesToday >= InpMaxTradesPerDay) return;
+   ulong t;
+   if(HasOwnPosition(t)) return;   // max 1 open position per symbol (checked first:
+                                   // no SKIP reason while a position is open)
+   if(!SpreadOK())
+   {
+      SetBlockReason("SKIP: spread terlalu lebar");
+      return;
+   }
+   if(!SessionOK())
+   {
+      SetBlockReason(StringFormat("SKIP: di luar jam sesi (%02d:00-%02d:00 GMT)",
+                                  InpSessionStartGMT, InpSessionEndGMT));
+      return;
+   }
+
+   int dir = 0, score = 0;
+   if(!QualSetup(dir, score)) return;   // bias veto + score >= minimum
+
+   // Adaptive gates — a validated setup still does NOT enter when the
+   // market regime is wrong. Each block says WHY on the dashboard.
+   if(!RegimeOK())
+   {
+      SetBlockReason(StringFormat("SKIP: ranging — ADX H1 %.1f < min %d", g_adx, InpMinADX));
+      return;
+   }
+   if(!VolatilityOK())
+   {
+      SetBlockReason(StringFormat("SKIP: volatilitas abnormal — ATR %.2fx dari rata-rata (batas %.2f-%.2f)",
+                                  g_atrRatio, InpATRMinRatio, InpATRMaxRatio));
+      return;
+   }
+   if(!SetupFresh())
+   {
+      SetBlockReason("SKIP: setup tidak valid lagi di bar tertutup terakhir — tunggu setup baru");
+      return;
+   }
+   if(!ChaseOK(dir))
+   {
+      double refPrice = g_m15[1].close;
+      double dist = (dir == 1) ? (SymbolInfoDouble(_Symbol, SYMBOL_ASK) - refPrice)
+                               : (refPrice - SymbolInfoDouble(_Symbol, SYMBOL_BID));
+      SetBlockReason(StringFormat("SKIP: harga sudah lari %.2f ATR dari bar sinyal (maks %.2f) — no-chase",
+                                  dist / g_atr, InpMaxChaseATR));
+      return;
+   }
+
+   double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+   double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   double point = _Point;
+   int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
+
+   // SL: structure beyond the sweep/OB, or 1.5x ATR — whichever is wider, capped at 3x ATR
+   int idxH = -1, idxL = -1;
+   double swingH = LastSwingHigh(idxH);
+   double swingL = LastSwingLow(idxL);
+   double slDist = 1.5 * g_atr;
+   if(dir == 1 && swingL > 0)
+      slDist = MathMax(slDist, (bid - swingL) + 2 * point);
+   if(dir == -1 && swingH > 0)
+      slDist = MathMax(slDist, (swingH - ask) + 2 * point);
+   slDist = MathMin(slDist, 3.0 * g_atr);
+   if(slDist <= 0) return;
+
+   double actualRiskPct = 0.0;
+   double lot = CalcLot(slDist / point, actualRiskPct);
+   if(lot <= 0) return;
+   if(actualRiskPct > InpMaxRiskPercent)
+   {
+      SetBlockReason(StringFormat("SKIP: real risk %.1f%% > max %.1f%% (min-lot floor, $10 cent)",
+                                  actualRiskPct, InpMaxRiskPercent));
+      return;
+   }
+
+   double sl, tp, entry;
+   if(dir == 1)
+   {
+      entry = ask;
+      sl = NormalizeDouble(entry - slDist, digits);
+      tp = NormalizeDouble(entry + slDist * InpRR, digits);
+   }
+   else
+   {
+      entry = bid;
+      sl = NormalizeDouble(entry + slDist, digits);
+      tp = NormalizeDouble(entry - slDist * InpRR, digits);
+   }
+
+   trade.SetExpertMagicNumber(InpMagic);
+   trade.SetDeviationInPoints(10);
+   bool ok = (dir == 1) ? trade.Buy(lot, _Symbol, entry, sl, tp, "EnigmaSMC")
+                        : trade.Sell(lot, _Symbol, entry, sl, tp, "EnigmaSMC");
+   if(!ok)
+   {
+      g_lastEvent = "Entry FAILED: " + trade.ResultRetcodeDescription();
+      Print(g_lastEvent);
+      return;
+   }
+   g_openTicket = trade.ResultOrder();
+   g_openEntry = entry; g_openSL = sl; g_openTP = tp; g_openDir = dir;
+   g_tradesToday++;
+   g_state = STATE_ENTRY;
+   string dirTxt = (dir == 1) ? "BUY" : "SELL";
+   g_lastEvent = StringFormat("ENTRY %s %.2f lots @ %.5f  SL %.5f  TP %.5f  score %d/7",
+                              dirTxt, lot, entry, sl, tp, score);
+   Print(g_lastEvent);
+   SendTelegram(StringFormat(
+      "EnigmaSMC EA: ENTRY %s %s\nLot: %.2f (real risk %.1f%%)\nEntry: %.5f\nSL: %.5f\nTP: %.5f (%.1fR)\nScore: %d/7\n%s",
+      dirTxt, _Symbol, lot, actualRiskPct, entry, sl, tp, InpRR, score,
+      (dir == 1 ? g_scoreTextLong : g_scoreTextShort)));
+}
+
+//+------------------------------------------------------------------+
+//| Manage open position: breakeven at +1R                            |
+//+------------------------------------------------------------------+
+void ManagePosition()
+{
+   ulong t;
+   if(!HasOwnPosition(t)) return;
+   if(!InpUseBreakeven) return;
+   double entry = PositionGetDouble(POSITION_PRICE_OPEN);
+   double sl    = PositionGetDouble(POSITION_SL);
+   double tp    = PositionGetDouble(POSITION_TP);
+   long   type  = PositionGetInteger(POSITION_TYPE);
+   double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+   double riskDist = MathAbs(entry - sl);
+   if(riskDist <= 0) return;
+   int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
+   if(type == POSITION_TYPE_BUY && bid >= entry + riskDist)
+   {
+      if(sl < entry)
+      {
+         trade.SetExpertMagicNumber(InpMagic);
+         trade.PositionModify(t, NormalizeDouble(entry, digits), tp);
+         g_lastEvent = "Breakeven moved SL to entry (BUY +1R)";
+      }
+   }
+   if(type == POSITION_TYPE_SELL && ask <= entry - riskDist)
+   {
+      if(sl > entry || sl == 0)
+      {
+         trade.SetExpertMagicNumber(InpMagic);
+         trade.PositionModify(t, NormalizeDouble(entry, digits), tp);
+         g_lastEvent = "Breakeven moved SL to entry (SELL +1R)";
+      }
+   }
+}
+
+// Detect a close: position was open, now gone
+void CheckClose()
+{
+   static bool wasOpen = false;
+   ulong t;
+   bool isOpen = HasOwnPosition(t);
+   if(wasOpen && !isOpen && g_openTicket != 0)
+   {
+      double pnl = LastClosedDealProfit();
+      g_dailyPnL += pnl;
+      bool tpHit = false;
+      if(g_openDir == 1) tpHit = (SymbolInfoDouble(_Symbol, SYMBOL_BID) >= g_openTP - _Point);
+      else               tpHit = (SymbolInfoDouble(_Symbol, SYMBOL_ASK) <= g_openTP + _Point);
+      // Deal profit is the reliable tie-breaker
+      if(pnl > 0) tpHit = true;
+      if(pnl < 0) tpHit = false;
+      g_state = tpHit ? STATE_TP : STATE_SL;
+      g_resultTime = TimeCurrent();
+      g_lastEvent = StringFormat("CLOSED: %s  P/L %.2f USC", tpHit ? "TP HIT" : "SL HIT", pnl);
+      Print(g_lastEvent);
+      SendTelegram(StringFormat("EnigmaSMC EA: %s\nSymbol: %s\nP/L: %.2f USC\nDaily P/L: %.2f USC\nTrades today: %d",
+                                tpHit ? "TP HIT" : "SL HIT", _Symbol, pnl, g_dailyPnL, g_tradesToday));
+      g_openTicket = 0;
+      g_openDir = 0;
+   }
+   wasOpen = isOpen;
+}
+
+//+------------------------------------------------------------------+
+//| Dashboard (on-chart labels)                                      |
+//+------------------------------------------------------------------+
+void Label(const string name, const int x, const int y, const int size, const color clr)
+{
+   if(ObjectFind(0, name) < 0)
+   {
+      ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
+      ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
+      ObjectSetInteger(0, name, OBJPROP_FONTSIZE, size);
+      ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+   }
+   ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
+}
+
+void SetLabel(const string name, const string text)
+{
+   ObjectSetString(0, name, OBJPROP_TEXT, text);
+}
+
+void CreateDashboard()
+{
+   if(ObjectFind(0, "ENIGMA_BG") < 0)
+   {
+      ObjectCreate(0, "ENIGMA_BG", OBJ_RECTANGLE_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, "ENIGMA_BG", OBJPROP_XDISTANCE, 5);
+      ObjectSetInteger(0, "ENIGMA_BG", OBJPROP_YDISTANCE, 5);
+      ObjectSetInteger(0, "ENIGMA_BG", OBJPROP_XSIZE, 430);
+      ObjectSetInteger(0, "ENIGMA_BG", OBJPROP_YSIZE, 258);
+      ObjectSetInteger(0, "ENIGMA_BG", OBJPROP_BGCOLOR, C'20,20,28');
+      ObjectSetInteger(0, "ENIGMA_BG", OBJPROP_BORDER_TYPE, BORDER_FLAT);
+      ObjectSetInteger(0, "ENIGMA_BG", OBJPROP_COLOR, clrGray);
+      ObjectSetInteger(0, "ENIGMA_BG", OBJPROP_SELECTABLE, false);
+   }
+   Label("ENIGMA_L0", 15, 10, 11, clrWhite);
+   Label("ENIGMA_L1", 15, 32, 20, clrGray);
+   Label("ENIGMA_L2", 15, 60, 10, clrWhite);
+   Label("ENIGMA_L3", 15, 80, 10, clrWhite);
+   Label("ENIGMA_L4", 15, 100, 10, clrWhite);
+   Label("ENIGMA_L5", 15, 120, 10, clrWhite);
+   Label("ENIGMA_L6", 15, 140, 10, clrWhite);
+   Label("ENIGMA_L7", 15, 160, 10, clrWhite);
+   Label("ENIGMA_L8", 15, 180, 10, clrWhite);
+   Label("ENIGMA_L9", 15, 200, 9, clrGray);
+   Label("ENIGMA_L10", 15, 218, 10, clrWhite);   // pipeline: ANALISA > EKSEKUSI > ENTRY > TP
+}
+
+string DashboardText()
+{
+   double balance = AccountInfoDouble(ACCOUNT_BALANCE);
+   double equity  = AccountInfoDouble(ACCOUNT_EQUITY);
+   string biasTxt = (g_bias == 1) ? "BULLISH (LONG)" : (g_bias == -1 ? "BEARISH (SHORT)" : "—");
+   string txt = StringFormat(
+      "EnigmaSMC EA — %s\nSTATE: %s\nBias H1: %s\nLONG score: %d/7  %s\nSHORT score: %d/7  %s\nBalance: %.0f USC (%.2f USD)  Equity: %.0f USC\nOpen P/L: %.2f USC  Trades today: %d  Daily P/L: %.2f USC\nLast: %s",
+      _Symbol, StateText(g_state), biasTxt,
+      g_scoreLong, g_scoreTextLong,
+      g_scoreShort, g_scoreTextShort,
+      balance, balance / 100.0, equity,
+      OpenPositionProfit(), g_tradesToday, g_dailyPnL,
+      g_lastEvent);
+   return txt;
+}
+
+void UpdateDashboard()
+{
+   CreateDashboard();
+   SetLabel("ENIGMA_L0", "ENIGMA SMC EA  —  " + _Symbol + "  M15 / H1");
+   SetLabel("ENIGMA_L1", "STATE: " + StateText(g_state));
+   ObjectSetInteger(0, "ENIGMA_L1", OBJPROP_COLOR, StateColor(g_state));
+   string biasTxt = (g_bias == 1) ? "BULLISH (LONG)" : (g_bias == -1 ? "BEARISH (SHORT)" : "—");
+   SetLabel("ENIGMA_L2", "Bias H1: " + biasTxt +
+            StringFormat("   ATR(14): %.5f   ADX H1: %.1f   Vol: %.2fx",
+                         g_atr, g_adx, g_atrRatio));
+   SetLabel("ENIGMA_L3", StringFormat("LONG  %d/7   %s", g_scoreLong, g_scoreTextLong));
+   SetLabel("ENIGMA_L4", StringFormat("SHORT %d/7   %s", g_scoreShort, g_scoreTextShort));
+   double balance = AccountInfoDouble(ACCOUNT_BALANCE);
+   double equity  = AccountInfoDouble(ACCOUNT_EQUITY);
+   SetLabel("ENIGMA_L5", StringFormat("Balance: %.0f USC (%.2f USD)   Equity: %.0f USC",
+                                       balance, balance / 100.0, equity));
+   ulong t;
+   string posTxt = "No open position";
+   if(HasOwnPosition(t))
+   {
+      posTxt = StringFormat("OPEN %s @ %.5f  SL %.5f  TP %.5f  P/L %.2f USC",
+         (g_openDir == 1 ? "BUY" : "SELL"), g_openEntry, g_openSL, g_openTP,
+         OpenPositionProfit());
+   }
+   SetLabel("ENIGMA_L6", posTxt);
+   double spread = (SymbolInfoDouble(_Symbol, SYMBOL_ASK) -
+                    SymbolInfoDouble(_Symbol, SYMBOL_BID)) / _Point;
+   SetLabel("ENIGMA_L7", StringFormat("Trades today: %d/%d   Daily P/L: %.2f USC   Spread: %.0f pts",
+                                       g_tradesToday, InpMaxTradesPerDay, g_dailyPnL, spread));
+   SetLabel("ENIGMA_L8", StringFormat("Risk/trade: %.1f%% target  |  Magic: %d  |  %s",
+                                       InpRiskPercent, (int)InpMagic,
+                                       g_tradingEnabled ? "TRADING ON" : "TRADING OFF"));
+   SetLabel("ENIGMA_L9", g_lastEvent);
+   // Pipeline line: current stage in [brackets]
+   string pipe = "ANALISA > EKSEKUSI > ENTRY > TP";
+   string cur = "";
+   if(g_state == STATE_ANALISA)  cur = "ANALISA";
+   else if(g_state == STATE_EKSEKUSI) cur = "EKSEKUSI";
+   else if(g_state == STATE_ENTRY)    cur = "ENTRY";
+   else if(g_state == STATE_TP)       cur = "TP";
+   if(cur != "") StringReplace(pipe, cur, "[" + cur + "]");
+   SetLabel("ENIGMA_L10", "PIPELINE: " + pipe +
+            ((g_state == STATE_SL) ? "  (SL — kembali ke ANALISA)" : ""));
+   ChartRedraw();
+}
+
+//+------------------------------------------------------------------+
+//| Daily reset + limits                                             |
+//+------------------------------------------------------------------+
+void DailyCheck()
+{
+   MqlDateTime dt;
+   TimeToStruct(TimeCurrent(), dt);
+   if(dt.day_of_year != g_currentDay)
+   {
+      g_currentDay = dt.day_of_year;
+      g_tradesToday = 0;
+      g_dailyPnL = 0.0;
+      g_dailyLimitHit = false;
+      g_dayStartEquity = AccountInfoDouble(ACCOUNT_EQUITY);
+   }
+   if(g_dayStartEquity > 0)
+   {
+      double limitMoney = g_dayStartEquity * InpDailyLossPct / 100.0;
+      if(g_dailyPnL <= -limitMoney && !g_dailyLimitHit)
+      {
+         g_dailyLimitHit = true;
+         g_tradingEnabled = false;
+         g_state = STATE_STOPPED;
+         g_lastEvent = StringFormat("DAILY LIMIT: loss %.2f USC (-%.1f%%) — stopped for today",
+                                    g_dailyPnL, InpDailyLossPct);
+         Print(g_lastEvent);
+         SendTelegram("EnigmaSMC EA: DAILY LIMIT REACHED\nDaily P/L: " +
+                      DoubleToString(g_dailyPnL, 2) +
+                      " USC. No more trades today. Open positions are kept.");
+      }
+   }
+}
+
+//+------------------------------------------------------------------+
+//| Expert entry points                                              |
+//+------------------------------------------------------------------+
+int OnInit()
+{
+   trade.SetExpertMagicNumber(InpMagic);
+   hATR = iATR(_Symbol, PERIOD_M15, InpATRPeriod);
+   hEMA = iMA(_Symbol, PERIOD_H1, InpEMAPeriod, 0, MODE_EMA, PRICE_CLOSE);
+   hADX = iADX(_Symbol, PERIOD_H1, InpADXPeriod);
+   if(hATR == INVALID_HANDLE || hEMA == INVALID_HANDLE || hADX == INVALID_HANDLE)
+   {
+      Print("Failed to create indicators");
+      return INIT_FAILED;
+   }
+   MqlDateTime dt;
+   TimeToStruct(TimeCurrent(), dt);
+   g_currentDay = dt.day_of_year;
+   g_dayStartEquity = AccountInfoDouble(ACCOUNT_EQUITY);
+   EventSetTimer(InpTelegramPollSec);
+   CreateDashboard();
+   g_tradingEnabled = InpStartEnabled;   // false by default: safe, waits for Telegram /start
+   g_state = g_tradingEnabled ? STATE_SCAN : STATE_STOPPED;
+   g_lastEvent = g_tradingEnabled ? "EA loaded — trading ENABLED (InpStartEnabled)"
+                                  : "EA loaded — send /start in Telegram to enable trading";
+   Print("EnigmaSMC_EA loaded on ", _Symbol, ". Trading starts ",
+         g_tradingEnabled ? "ENABLED." : "STOPPED; use Telegram /start.");
+   if(TelegramEnabled())
+      SendTelegram("EnigmaSMC EA loaded on " + _Symbol +
+                   (g_tradingEnabled ? "\nState: SCAN — trading enabled."
+                                     : "\nState: STOPPED. Send /start to enable trading, /status for the dashboard."));
+   else
+      Print("Telegram not configured (empty token/chat id) — dashboard only, no Telegram control.");
+   if(BridgeEnabled())
+      Print("Bridge website AKTIF: heartbeat tiap ", InpHeartbeatSec, " detik ke ", InpBridgeUrl);
+   else
+      Print("Bridge website NONAKTIF (InpBridgeUrl / InpBridgeToken kosong) — kontrol via Telegram saja.");
+   return INIT_SUCCEEDED;
+}
+
+void OnDeinit(const int reason)
+{
+   EventKillTimer();
+   if(hATR != INVALID_HANDLE) IndicatorRelease(hATR);
+   if(hEMA != INVALID_HANDLE) IndicatorRelease(hEMA);
+   if(hADX != INVALID_HANDLE) IndicatorRelease(hADX);
+   string names[10] = {"ENIGMA_BG","ENIGMA_L0","ENIGMA_L1","ENIGMA_L2","ENIGMA_L3",
+                       "ENIGMA_L4","ENIGMA_L5","ENIGMA_L6","ENIGMA_L7","ENIGMA_L9"};
+   for(int i = 0; i < 10; i++) ObjectDelete(0, names[i]);
+   ObjectDelete(0, "ENIGMA_L8");
+   ObjectDelete(0, "ENIGMA_L10");
+   ChartRedraw();
+}
+
+void OnTick()
+{
+   if(!RefreshData()) { UpdateDashboard(); return; }
+   DailyCheck();
+   ComputeScores();
+   TrackSetup();   // re-validate setup on the latest closed bar
+   CheckClose();
+   ManagePosition();
+   // Pipeline state for the dashboard (logged on every transition)
+   ulong t;
+   EnigmaState newState;
+   if(HasOwnPosition(t))
+      newState = STATE_ENTRY;
+   else if(!g_tradingEnabled || g_dailyLimitHit)
+      newState = STATE_STOPPED;
+   else if((g_state == STATE_TP || g_state == STATE_SL) &&
+           TimeCurrent() - g_resultTime <= 60)
+      newState = g_state;   // keep showing the last TP/SL result for 60 seconds
+   else
+   {
+      int qDir = 0, qScore = 0;
+      if(QualSetup(qDir, qScore) && RegimeOK() && VolatilityOK() && SetupFresh())
+         newState = STATE_EKSEKUSI;   // validated — waiting for entry conditions
+      else if(MathMax(g_scoreLong, g_scoreShort) >= 3)
+         newState = STATE_ANALISA;    // setup forming, or blocked by a filter
+      else
+         newState = STATE_SCAN;       // nothing forming yet
+   }
+   if(newState != g_state)
+   {
+      Print("PIPELINE: ", StateText(g_state), " -> ", StateText(newState),
+            " | LONG ", g_scoreLong, "/7  SHORT ", g_scoreShort, "/7  bias ", g_bias,
+            "  ADX ", DoubleToString(g_adx, 1), "  ATRx ", DoubleToString(g_atrRatio, 2));
+      g_state = newState;
+   }
+   if(g_tradingEnabled && !g_dailyLimitHit)
+      TryEntry();
+   UpdateDashboard();
+}
+
+void OnTimer()
+{
+   PollTelegram();
+   if(BridgeEnabled() && TimeCurrent() - g_lastBridgeBeat >= InpHeartbeatSec)
+   {
+      g_lastBridgeBeat = TimeCurrent();
+      SendHeartbeat();
+      PollBridgeCommand();
+   }
+   UpdateDashboard();
+}
+//+------------------------------------------------------------------+
