@@ -159,6 +159,28 @@ Owner (2026-12-04): "INTRADAY NORMAL DAN INTRADAY QUICK PROFIT. Jadi ga perlu ub
 
 `ManageQuickProfit()` aktif hanya bila `g_mode` = `scalping` atau `intraday_quick`; di `intraday` quick profit MATI walau `InpUseQuickProfit = true`. Input `InpUseQuickProfit` / `InpQuickProfitUSD` / `InpQuickProfitUSDIntraday` tetap ada sebagai override lanjutan (default tidak perlu diubah). `IsValidMode` menerima ketiga mode; perintah bridge `{"action":"mode","mode":"intraday_quick"}` diterima lewat jalur yang sama seperti `scalping`/`intraday`; `swing` tetap diabaikan + log. Label dashboard: "Intraday Quick" (sub-header tidak berubah geometrinya). **Backtest:** baseline `intraday` (Normal) = sama dengan v1.24 Intraday quick-OFF; baseline `intraday_quick` = sama dengan v1.24 Intraday quick-$1,00; Scalping tidak berubah dari v1.24. Bandingkan ketiganya di periode/simbol yang sama (EURUSD + XAUUSD, Jun–Des 2026, real ticks, `InpStartEnabled = true`) — mode yang menang dilihat dari Profit Factor + Max Drawdown, bukan dari jumlah win saja.
 
+### v1.26 (mode ke-4: Santai — scalping retest OB/FVG/sweep/SNR, tanpa skor /8 + URL bridge default)
+
+Owner (2026-12-04): mode baru **Santai** untuk scalping M15/M5/M1 dari Orderblock + FVG + Retest + SNR + Sweep — dan member cukup pilih mode + Start, tanpa input manual. Sekarang ada **4 mode**:
+
+| Mode | Parameter | Quick profit |
+|---|---|---|
+| `scalping` | Bias M15 + entry M5, SL 0.7xATR (cap 1.5x), TP 1.0xATR (1.43R), BE +0.7R, maks 10/hari | **ON $0,20** (`InpQuickProfitUSD`) |
+| `intraday` (default) | Bias H1 + entry M15, SL 1.5xATR (cap 3x), TP SL x 1.5R, BE +1R, maks 3/hari | **MATI** — TP normal |
+| `intraday_quick` | **IDENTIK `intraday`** (semua parameter sama) | **ON $1,00** (`InpQuickProfitUSDIntraday`) |
+| `santai` (BARU) | Bias M15 + setup M5 + **retest M1**, SL 0.7xATR (cap 1.5x), TP 1.0xATR (1.43R), BE +0.7R, maks 10/hari | **ON $0,20** (`InpQuickProfitUSD`) |
+
+**Cara kerja Santai (3 gerbang, TANPA skor /8):**
+1. **Bias M15** — close M15 vs EMA50 + ADX(14) M15 ≥ 20 (filter `RegimeOK` yang sama).
+2. **Setup M5** — searah bias, salah satu: zona **OB** (dari bar BOS) / **FVG** belum terisi / **sweep** swing M5 / harga di zona **S&D/SNR** segar. Prioritas OB → FVG → SD → sweep. Zona disimpan (harga + arah + jam bar M5) dan berlaku **maks 12 bar M5**; setup yang sedang menunggu retest tidak diganti setup baru.
+3. **Retest M1** — bar M1 **tertutup** menyentuh zona (sumbu) lalu close kembali searah bias. Close M1 menembus zona melawan bias = setup **GUGUR**. Tanpa retest, **TIDAK ADA entry**.
+
+Detektor OB/FVG/sweep/S&D dipakai ulang dari `ComputeScores()` (bar tertutup saja, no repaint); hanya M1 yang baru (`g_m1ret[]`, dimuat **hanya** di mode Santai). Guard yang sama dengan mode lain tetap aktif: spread, sesi, gerbang jam flat, `VolatilityOK`, volume sepi (bila ON), anggaran loss harian 3%, veto zona lawan, cek broker, 1 entry per bar M1, cooldown 30 detik. Yang **tidak** dipakai di Santai: `QualSetup`/`SetupFresh`/`ChaseOK` (tidak ada skor — harga entry dibatasi zona retest itu sendiri). Dashboard baris Score menampilkan tahap setup (`WAIT` / `SETUP OB` / `SETUP FVG` / `SETUP SD` / `SETUP SWEEP`), dan Telegram `/status` menampilkan baris `Santai : <tahap>` — bukan skor /8. Pipeline dashboard: setup tersimpan = `EKSEKUSI` (menunggu retest), bias OK tapi belum ada setup = `ANALISA`.
+
+**Auto-config (tanpa secret):** `InpBridgeUrl` default sekarang `https://ect-terminal.vercel.app` — member hanya menempel **token bridge** sekali (dari halaman /ea) dan EA langsung terhubung ke website. **Masih manual sekali saat attach:** token Telegram + chat ID (diisi di input seperti biasa) — penghapusan tempelan ini butuh endpoint config di website + token bot EA dari owner, itu fase berikutnya (bukan v1.26; **jangan** hardcode token apa pun di file).
+
+**Backtest Santai:** attach di chart **M5** (EA membaca M15/M5/M1 sendiri — timeframe chart hanya konteks dashboard), periode **Jun–Des 2026**, model **"Every tick based on real ticks"**, deposit 1000 USC, `InpStartEnabled = true`, JPN225 OFF. Satu mode sekali; nilai dari Profit Factor + Max Drawdown. Catatan jujur: Santai menunggu retest, jadi jumlah trade-nya akan **lebih sedikit** dari Scalping biasa — itu desainnya (kualitas di atas kuantitas), bukan bug. Bila 0 trade: cek dashboard "Last" (bias / setup / retest) dan Experts-Journal; kemungkinan besar belum ada setup M5 + retest M1 yang lolos di periode itu.
+
 ## Inputs
 
 | Input | Default | Meaning |
@@ -202,7 +224,7 @@ Owner (2026-12-04): "INTRADAY NORMAL DAN INTRADAY QUICK PROFIT. Jadi ga perlu ub
 | InpATRMaxRatio | 1.8 | Max ATR / rata-rata ATR — skip kalau pasar meledak |
 | InpATRSMAPeriod | 50 | Bar untuk rata-rata ATR |
 | InpMaxChaseATR | 0.5 | Max jarak entry dari close bar sinyal, dalam ATR (0 = no-chase mati) |
-| InpBridgeUrl | "" (kosong = bridge mati) | URL dasar website E.C.T, misal https://xxx.vercel.app (tanpa / di akhir) |
+| InpBridgeUrl | "https://ect-terminal.vercel.app" (default v1.26) | URL dasar website E.C.T (kosongkan hanya bila pakai server sendiri; tanpa token, bridge tetap mati) |
 | InpBridgeToken | "" (kosong = bridge mati) | Token bridge PRIBADI member (dibuat di halaman /ea website) |
 | InpHeartbeatSec | 30 | Interval heartbeat ke website (detik) |
 
@@ -266,10 +288,10 @@ jembatan ini bekerja sebaliknya: **EA yang menjangkau keluar** ke website.
 **Setup (sekali saja, di MT5 member):**
 1. Unduh file EA dari halaman `/ea` website, salin ke `MQL5/Experts`.
 2. MT5 → Tools → Options → Expert Advisors → centang "Allow WebRequest for
-   listed URL", tambahkan URL website (misal `https://xxx.vercel.app`).
-3. Pasang EA ke chart, isi `InpBridgeUrl` (URL website) dan `InpBridgeToken`
-   (token pribadi dari `/ea`). Compile (F7), backtest 3–6 bulan, aktifkan
-   Algo Trading.
+   listed URL", tambahkan URL website (`https://ect-terminal.vercel.app`).
+3. Pasang EA ke chart, isi `InpBridgeToken` (token pribadi dari `/ea`) —
+   `InpBridgeUrl` sudah default terminal produksi (v1.26). Compile (F7),
+   backtest 3–6 bulan, aktifkan Algo Trading.
 4. Setelah EA jalan, statusnya muncul di `/ea` — tombol Start/Stop di website
    baru berpengaruh.
 

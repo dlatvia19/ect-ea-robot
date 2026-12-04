@@ -1,6 +1,6 @@
 //+------------------------------------------------------------------+
 //|                                              EnigmaSMC_EA.mq5    |
-//|  EnigmaSMC EA v1.25 — SUPER (SMC + Supply & Demand + JPN225 ideas + audit fixes)  |
+//|  EnigmaSMC EA v1.26 — SUPER (SMC + Supply & Demand + JPN225 ideas + audit fixes)  |
 //|  Smart Money Concept + Supply & Demand + Volume Profile EA (MT5)  |
 //|  Cent account $10 (= 1,000 USC). Telegram controlled.             |
 //|                                                                    |
@@ -11,8 +11,9 @@
 //|   ENTRY     — posisi terbuka, SL/TP terpasang, breakeven di +R mode  |
 //|   TP        — hasil: TP kena (atau SL kena — itu juga hasil)          |
 //|   QUICK (v1.22): tutup cepat saat floating profit >= ambang USD,    |
-//|   jangan tunggu TP — Scalping $0.20, Intraday Quick $1.00 (v1.25).  |
-//|   Intraday Normal: quick profit MATI, pakai TP normal.              |
+//|   jangan tunggu TP — Scalping $0.20, Santai $0.20, Intraday Quick   |
+//|   $1.00 (v1.26). Intraday Normal: quick profit MATI, pakai TP       |
+//|   normal.                                                           |
 //|  Filter adaptif: ADX timeframe bias (skip saat ranging), ATR vs      |
 //|  rata-ratanya (skip saat pasar mati atau meledak), veto bias,         |
 //|  no-chase (skip kalau harga sudah lari > 0.5 ATR dari bar sinyal,     |
@@ -42,10 +43,12 @@
 //|  BRIDGE WEBSITE <-> EA (v1.11): EA melaporkan status ke website     |
 //|  (POST /api/ea/heartbeat tiap InpHeartbeatSec) dan mengambil         |
 //|  perintah Start/Stop/Close dari website (GET /api/ea/command).      |
-//|  Aktif hanya bila InpBridgeUrl + InpBridgeToken diisi — tokennya     |
-//|  adalah token bridge PRIBADI member (dibuat di halaman /ea website, |
-//|  hanya hash-nya yang disimpan server). Website tidak bisa            |
-//|  menjalankan MT5; EA harus sudah jalan di VPS/PC member.            |
+//|  Aktif hanya bila InpBridgeToken diisi (v1.26: InpBridgeUrl         |
+//|  default = terminal produksi). Token = token bridge PRIBADI member  |
+//|  (dibuat di halaman /ea website, hanya hash-nya disimpan server).   |
+//|  Website tidak bisa menjalankan MT5; EA harus sudah jalan di        |
+//|  VPS/PC member. Token Telegram + chat ID masih diisi sekali saat    |
+//|  attach (sampai endpoint config jadi — lihat README).               |
 //|  MODES (v1.12) — 1 mode per member, dipilih manual di website       |
 //|  (/ea) dan dikirim ke EA lewat perintah bridge {"action":"mode"}.    |
 //|  Mode HANYA mengganti parameter di bawah — logika SMC, skor /7,     |
@@ -60,10 +63,25 @@
 //|    scalping: bias M15 + entry M5, SL 0.7xATR (cap 1.5xATR),         |
 //|      TP 1.0xATR (= SL x 1.43R), breakeven +0.7R, maks 10/hari.       |
 //|      Quick profit NYALA $0.20.                                      |
-//|  SWING DITUNDA (v1.19, permintaan user 2026-12-04): EA punya 3      |
-//|  mode — Scalping + Intraday + Intraday Quick. Perintah bridge mode  |
-//|  "swing" diabaikan + dicatat di log (mode aktif tidak berubah).     |
-//|  Swing bisa kembali nanti kalau user minta.                         |
+//|    santai (v1.26): bias M15 + setup M5 (OB/FVG/sweep/SNR) +        |
+//|      retest M1, SL 0.7xATR (cap 1.5xATR), TP 1.0xATR, breakeven     |
+//|      +0.7R, maks 10/hari. Quick profit NYALA $0.20. TANPA skor /8. |
+//|  SWING DITUNDA (v1.19, permintaan user 2026-12-04): EA punya 4      |
+//|  mode — Scalping + Intraday + Intraday Quick + Santai. Perintah     |
+//|  bridge mode "swing" diabaikan + dicatat di log (mode aktif tidak   |
+//|  berubah). Swing bisa kembali nanti kalau user minta.               |
+//|  SANTAI MODE (v1.26) — scalping retest, TANPA skor /8:              |
+//|   Gerbang 1 — BIAS M15: close M15 vs EMA50 + ADX(14) M15 >= 20.    |
+//|   Gerbang 2 — SETUP M5 (searah bias): zona OB / FVG belum terisi,  |
+//|   sweep swing M5, atau harga di zona S&D/SNR segar. Zona disimpan  |
+//|   (harga + arah + jam bar M5), berlaku maks 12 bar M5.             |
+//|   Gerbang 3 — RETEST M1: bar M1 tertutup menyentuh zona (sumbu)    |
+//|   lalu close kembali searah bias. Close M1 menembus zona melawan   |
+//|   bias = setup GUGUR. Tanpa retest, TIDAK ADA entry.                |
+//|   SL/TP/breakeven/maks trade = Scalping (0.7xATR / 1.0xATR /       |
+//|   +0.7R / 10 per hari), quick profit $0.20. Dashboard baris Score  |
+//|   menampilkan tahap setup ("WAIT" / "SETUP OB" / dst), bukan /8.   |
+//|   Backtest: attach di chart M5 (EA baca M15/M5/M1 sendiri).        |
 //|  CATATAN JUJUR: brief awal menulis intraday "SL 1xATR", tapi kode    |
 //|  v1.11 memakai SL dasar 1.5xATR — v1.12 MEMPERTAHANKAN 1.5xATR       |
 //|  untuk intraday supaya perilaku default IDENTIK dengan v1.11.        |
@@ -147,7 +165,7 @@
 //|   tetap berlaku (tes v1.18 di periode yang sama).                   |
 //+------------------------------------------------------------------+
 #property copyright "EnigmaSMC_EA — paper/demo first, no profit promise"
-#property version   "1.25"
+#property version   "1.26"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -158,10 +176,12 @@ input string InpTelegramChatId  = "";          // Telegram chat id (your user id
 input int    InpTelegramPollSec = 5;           // Telegram poll interval (seconds)
 input bool   InpStartEnabled    = false;       // Start trading enabled (true = trade without waiting for /start; use true ONLY for backtests)
 //--- inputs: bridge website <-> EA (jembatan ke terminal E.C.T)
-//   Kosong = bridge MATI (perilaku lama, Telegram saja). Isi URL + token
-//   agar EA melaporkan status ke website dan menerima perintah Start/Stop
-//   dari halaman /ea. Token = token bridge PRIBADI member (dibuat di /ea).
-input string InpBridgeUrl    = "";          // URL dasar website, misal https://xxx.vercel.app (tanpa / di akhir)
+//   URL default = terminal produksi (v1.26) — member hanya perlu
+//   menempel token bridge PRIBADI (dibuat di halaman /ea) agar EA
+//   melaporkan status ke website dan menerima perintah Start/Stop/
+//   mode dari halaman /ea. Kosongkan URL hanya bila pakai server
+//   sendiri; tanpa token, bridge tetap MATI (Telegram saja).
+input string InpBridgeUrl    = "https://ect-terminal.vercel.app";  // URL dasar website (default = terminal produksi; tanpa / di akhir)
 input string InpBridgeToken  = "";          // Token bridge pribadi member (dari halaman /ea)
 input int    InpHeartbeatSec = 30;          // Interval heartbeat ke website (detik)
 //--- inputs: risk (cent account, balance ~1,000 USC)
@@ -176,7 +196,7 @@ input bool   InpUseBreakeven    = true;        // Move SL to breakeven at +g_beR
 //   Parameter RR / maks trade/hari / SL-ATR / breakeven TIDAK lagi input
 //   terpisah — semuanya diatur tabel mode (lihat header). Intraday =
 //   nilai v1.11 persis (RR 1.5, maks 3/hari).
-input string InpDefaultMode     = "intraday";  // Mode saat EA pertama dipasang: "scalping" | "intraday" | "intraday_quick"
+input string InpDefaultMode     = "intraday";  // Mode saat EA pertama dipasang: "scalping" | "intraday" | "intraday_quick" | "santai"
 //--- inputs: strategy
 input int    InpMinScore        = 5;           // Minimum confluence score to enter (of 7; +1 bila S&D aktif → ambang efektif 6/8)
 input int    InpATRPeriod       = 14;          // ATR period (entry TF)
@@ -202,8 +222,8 @@ input int    InpRelVolumeDays   = 20;          // Hari trading untuk baseline vo
 input int    InpRelVolumeMinDays = 7;          // Minimal hari data, kalau kurang -> tidak ada trade
 input bool   InpUseFlatHour     = false;       // Tutup semua posisi di jam tertentu (GMT) ON/OFF
 input int    InpFlatHourGMT     = 20;          // Jam tutup (GMT) — default = akhir sesi London+NY (0-23)
-input bool   InpUseQuickProfit  = true;        // Tutup cepat saat floating profit >= ambang (USD) — jangan tunggu TP (v1.22; aktif hanya Scalping + Intraday Quick sejak v1.25)
-input double InpQuickProfitUSD  = 0.20;        // Ambang profit (USD) tutup cepat mode Scalping — 0.20 = $0.20 (v1.22)
+input bool   InpUseQuickProfit  = true;        // Tutup cepat saat floating profit >= ambang (USD) — jangan tunggu TP (v1.22; aktif hanya Scalping + Santai + Intraday Quick sejak v1.26)
+input double InpQuickProfitUSD  = 0.20;        // Ambang profit (USD) tutup cepat mode Scalping + Santai — 0.20 = $0.20 (v1.22)
 input double InpQuickProfitUSDIntraday = 1.00;  // Ambang profit (USD) tutup cepat mode Intraday Quick — 1.00 = $1.00 (v1.24)
 //--- inputs: filters
 input int    InpMaxSpreadPoints = 30;          // Max spread in points (0 = no limit)
@@ -244,8 +264,10 @@ bool     g_tradingEnabled = false;   // starts STOPPED until /start (safe defaul
 EnigmaState g_state = STATE_STOPPED;
 MqlRates g_m15[];
 MqlRates g_h1[];
+MqlRates g_m1ret[];   // bar M1 — HANYA mode Santai (pemicu retest v1.26)
 int      g_m15Count = 0;
 int      g_h1Count  = 0;
+int      g_m1retCount = 0;
 long     g_lastUpdateId = 0;
 ulong    g_openTicket = 0;
 double   g_openEntry = 0.0;
@@ -281,7 +303,7 @@ datetime g_lastBridgeBeat = 0;    // last heartbeat sent to the website (bridge)
 //   tapi isinya mengikuti mode aktif: g_m15[] = bar timeframe ENTRY
 //   (M5/M15/H1), g_h1[] = bar timeframe BIAS (M15/H1/H4). Jangan baca
 //   nama variabel sebagai timeframe literal.
-string   g_mode = "intraday";     // mode aktif EA ini ("scalping"|"intraday"|"intraday_quick")
+string   g_mode = "intraday";     // mode aktif EA ini ("scalping"|"intraday"|"intraday_quick"|"santai")
 ENUM_TIMEFRAMES g_tfBias  = PERIOD_H1;   // timeframe bias (per mode)
 ENUM_TIMEFRAMES g_tfEntry = PERIOD_M15;  // timeframe entry/struktur (per mode)
 double   g_slAtrMult = 1.5;       // SL dasar (x ATR entry-TF)
@@ -289,6 +311,19 @@ double   g_slAtrCap  = 3.0;       // batas SL (x ATR)
 double   g_rrMult    = 1.5;       // TP = SL x RR
 double   g_beR       = 1.0;       // breakeven saat harga mencapai +g_beR x risiko
 int      g_maxTrades = 3;         // max trade/hari (per instance)
+//--- Santai mode runtime (v1.26 — zona setup dari ComputeScores, disimpan sampai retest/kadaluarsa/gugur)
+//   OB/FVG/sweep di bawah diisi ComputeScores() tiap tick (dari bar
+//   TERTUTUP saja, sama seperti skor); zona S&D sudah ada di g_sdDem*/g_sdSup*.
+double   g_obHiL = 0, g_obLoL = 0, g_obHiS = 0, g_obLoS = 0;   // zona OB terakhir (entry-TF)
+bool     g_hasObL = false, g_hasObS = false;
+double   g_fvgHiL = 0, g_fvgLoL = 0, g_fvgHiS = 0, g_fvgLoS = 0; // FVG belum terisi terdekat (entry-TF)
+bool     g_hasFvgL = false, g_hasFvgS = false;
+double   g_sweepLvlL = 0, g_sweepLvlS = 0;                     // level swing yang baru disapu
+bool     g_hasSweepL = false, g_hasSweepS = false;
+int      g_sanDir = 0;             // +1 long, -1 short — setup M5 tersimpan (0 = tidak ada)
+double   g_sanZoneLo = 0, g_sanZoneHi = 0;   // zona setup yang ditunggu retest-nya
+datetime g_sanBarTime = 0;         // waktu bar M5 tertutup saat setup disimpan
+string   g_sanKind = "";           // "OB" / "FVG" / "SD" / "SWEEP"
 //--- supply & demand runtime (v1.13 — zona segar, bar tertutup saja)
 //   Zona disimpan per sisi (demand/supply), terurut dari yang terbaru.
 //   Scan ulang HANYA saat bar tertutup baru muncul (zona tidak berubah
@@ -546,15 +581,16 @@ string TfText(ENUM_TIMEFRAMES tf)
 
 bool IsValidMode(const string mode)
 {
-   // v1.25: 3 mode — Scalping + Intraday + Intraday Quick.
+   // v1.26: 4 mode — Scalping + Intraday + Intraday Quick + Santai.
    // Swing DITUNDA (v1.19, permintaan user 2026-12-04), bisa kembali nanti.
-   return (mode == "scalping" || mode == "intraday" || mode == "intraday_quick");
+   return (mode == "scalping" || mode == "intraday" || mode == "intraday_quick" || mode == "santai");
 }
 
 string ModeLabel(const string mode)
 {
    if(mode == "scalping") return "Scalping";
    if(mode == "intraday_quick") return "Intraday Quick";
+   if(mode == "santai") return "Santai";
    return "Intraday";
 }
 
@@ -562,6 +598,7 @@ string ModeDesc(const string mode)
 {
    if(mode == "scalping") return "Bias M15 + entry M5 · SL 0.7xATR / TP 1.0xATR · maks 10 trade/hari · Quick $0.20";
    if(mode == "intraday_quick") return "Bias H1 + entry M15 · SL 1.5xATR / TP 1.5R · maks 3 trade/hari · Quick $1.00";
+   if(mode == "santai") return "M15 bias + M5 OB/FVG/sweep/SNR + M1 retest · SL 0.7xATR / TP 1.0xATR · maks 10 trade/hari · Quick $0.20";
    return "Bias H1 + entry M15 · SL 1.5xATR / TP 1.5R · maks 3 trade/hari · Quick MATI";
 }
 
@@ -578,6 +615,11 @@ void SetModeParams(const string mode)
    {
       g_tfBias = PERIOD_H1; g_tfEntry = PERIOD_M15;
       g_slAtrMult = 1.5; g_slAtrCap = 3.0; g_rrMult = 1.5; g_beR = 1.0; g_maxTrades = 3;
+   }
+   else if(mode == "santai") // v1.26 — scalping retest: bias M15, setup M5, retest M1 (parameter = Scalping)
+   {
+      g_tfBias = PERIOD_M15; g_tfEntry = PERIOD_M5;
+      g_slAtrMult = 0.7; g_slAtrCap = 1.5; g_rrMult = 1.43; g_beR = 0.7; g_maxTrades = 10;
    }
    else // "intraday" — nilai v1.11 persis
    {
@@ -641,6 +683,7 @@ void ApplyMode(const string mode)
       return;
    }
    g_signalDir = 0; g_signalBarTime = 0; g_signalScore = 0;
+   g_sanDir = 0; g_sanBarTime = 0; g_sanKind = "";   // v1.26: setup Santai dari timeframe lama dibuang juga
    // v1.20 audit #6c/#17: cache zona/volume dari timeframe lama tidak
    // boleh terbawa ke mode baru (scan ulang di bar tertutup berikutnya).
    g_sdScanBarTime = 0; g_qvBarTime = 0; g_sdDemCount = 0; g_sdSupCount = 0;
@@ -658,9 +701,9 @@ void ApplyModeCommand(const string mode)
    if(mode == "swing")
    {
       // Swing DITUNDA (v1.19, permintaan user) — hanya Scalping +
-      // Intraday + Intraday Quick. Perintah swing diabaikan, mode aktif
-      // tidak berubah.
-      Print("Bridge command mode 'swing' diabaikan — Swing ditunda (v1.19), hanya Scalping/Intraday/Intraday Quick.");
+      // Intraday + Intraday Quick + Santai. Perintah swing diabaikan,
+      // mode aktif tidak berubah.
+      Print("Bridge command mode 'swing' diabaikan — Swing ditunda (v1.19), hanya Scalping/Intraday/Intraday Quick/Santai.");
       return;
    }
    if(!IsValidMode(mode))
@@ -733,7 +776,7 @@ void SendHeartbeat()
          DoubleToString(lcLot, 2), DoubleToString(lcProfit, 2), (long)lcTime);
    }
    string json = StringFormat(
-      "{\"magic\":%I64u,\"version\":\"1.25\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
+      "{\"magic\":%I64u,\"version\":\"1.26\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
       "\"balance\":%s,\"equity\":%s,\"margin\":%s,\"freeMargin\":%s,\"marginLevel\":%s,\"floatingPnL\":%s,"
       "\"tradesToday\":%d,\"dailyPnL\":%s,\"lastClosedPnL\":%s,"
       "\"lastEvent\":\"%s\",\"reportedAt\":\"%s\",\"position\":%s,\"lastClosed\":%s}",
@@ -807,6 +850,12 @@ bool RefreshData()
    g_m15Count = CopyRates(_Symbol, g_tfEntry, 0, 130, g_m15);
    g_h1Count  = CopyRates(_Symbol, g_tfBias,  0, 80,  g_h1);
    if(g_m15Count < 60 || g_h1Count < 55) return false;
+   if(g_mode == "santai")
+   {
+      // v1.26: bar M1 untuk pemicu retest — HANYA mode Santai (mode lain tidak butuh data M1).
+      g_m1retCount = CopyRates(_Symbol, PERIOD_M1, 0, 60, g_m1ret);
+      if(g_m1retCount < 30) return false;
+   }
    double atrBuf[];
    if(CopyBuffer(hATR, 0, 1, 1, atrBuf) != 1) return false;  // last closed bar
    g_atr = atrBuf[0];
@@ -933,6 +982,11 @@ void ComputeScores()
    g_scoreLong = 0;
    g_scoreShort = 0;
    g_bias = 0;
+   // v1.26 Santai: reset detektor setup tiap tick — zona di bawah hanya
+   // dari bar TERTUTUP (no repaint); bila tidak ada, flag tetap false.
+   g_hasObL = false; g_hasObS = false;
+   g_hasFvgL = false; g_hasFvgS = false;
+   g_hasSweepL = false; g_hasSweepS = false;
    double ema = H1EMA();
    double h1Close = LastClosedH1Close();
    if(ema > 0)
@@ -962,13 +1016,21 @@ void ComputeScores()
       for(int i = 1; i <= 4; i++)
       {
          int ix; double s = LastSwingLow(ix, i + 3);
-         if(s > 0 && g_m15[i].low < s - sweepTol && g_m15[i].close > s) sweepLong = true;
+         if(s > 0 && g_m15[i].low < s - sweepTol && g_m15[i].close > s)
+         {
+            sweepLong = true;
+            if(!g_hasSweepL) { g_hasSweepL = true; g_sweepLvlL = s; }   // v1.26 Santai: level swing yang disapu
+         }
       }
    if(swingH > 0)
       for(int i = 1; i <= 4; i++)
       {
          int ix; double s = LastSwingHigh(ix, i + 3);
-         if(s > 0 && g_m15[i].high > s + sweepTol && g_m15[i].close < s) sweepShort = true;
+         if(s > 0 && g_m15[i].high > s + sweepTol && g_m15[i].close < s)
+         {
+            sweepShort = true;
+            if(!g_hasSweepS) { g_hasSweepS = true; g_sweepLvlS = s; }   // v1.26 Santai
+         }
       }
 
    // --- Order block retest: last opposing candle before the BOS bar, price back in its range
@@ -994,6 +1056,9 @@ void ComputeScores()
          for(int i = 1; i <= 10; i++)
             if(g_m15[i].low <= obLongHigh + g_atr * 0.2 && g_m15[i].low >= obLongLow - g_atr * 0.2)
                obLong = true;
+      // v1.26 Santai: simpan zona OB (dipakai gerbang setup M5).
+      g_hasObL = (obLongHigh > 0);
+      g_obHiL = obLongHigh; g_obLoL = obLongLow;
    }
    if(bosShort && idxL > 0)
    {
@@ -1013,6 +1078,9 @@ void ComputeScores()
          for(int i = 1; i <= 10; i++)
             if(g_m15[i].high >= obShortLow - g_atr * 0.2 && g_m15[i].high <= obShortHigh + g_atr * 0.2)
                obShort = true;
+      // v1.26 Santai: simpan zona OB (dipakai gerbang setup M5).
+      g_hasObS = (obShortHigh > 0);
+      g_obHiS = obShortHigh; g_obLoS = obShortLow;
    }
 
    // --- Fair Value Gap (3-candle gap) in the last 8 closed bars
@@ -1026,14 +1094,22 @@ void ComputeScores()
       {
          bool filled = false;
          for(int k = 1; k < i; k++) if(g_m15[k].low <= gapLo) { filled = true; break; }
-         if(!filled) fvgLong = true;
+         if(!filled)
+         {
+            fvgLong = true;
+            if(!g_hasFvgL) { g_hasFvgL = true; g_fvgLoL = gapLo; g_fvgHiL = gapHi; }   // v1.26 Santai: FVG terdekat
+         }
       }
       double gapHi2 = g_m15[i+2].low, gapLo2 = g_m15[i].high;   // bearish gap
       if(gapLo2 < gapHi2)
       {
          bool filled = false;
          for(int k = 1; k < i; k++) if(g_m15[k].high >= gapHi2) { filled = true; break; }
-         if(!filled) fvgShort = true;
+         if(!filled)
+         {
+            fvgShort = true;
+            if(!g_hasFvgS) { g_hasFvgS = true; g_fvgLoS = gapLo2; g_fvgHiS = gapHi2; }   // v1.26 Santai: FVG terdekat
+         }
       }
    }
 
@@ -1783,6 +1859,327 @@ void TryEntry()
 }
 
 //+------------------------------------------------------------------+
+//| Santai mode (v1.26) — scalping retest, TANPA skor /8              |
+//| Gerbang 1 — bias M15 (g_bias dari ComputeScores + RegimeOK).       |
+//| Gerbang 2 — setup M5 searah bias: zona OB / FVG belum terisi,      |
+//| sweep swing M5, atau harga di zona S&D/SNR segar. Zona disimpan.   |
+//| Gerbang 3 — retest M1: bar M1 TERTUTUP menyentuh zona (sumbu) lalu |
+//| close kembali searah bias. Close M1 menembus zona melawan bias =   |
+//| setup GUGUR. Setup kadaluarsa setelah 12 bar M5. Tanpa retest,     |
+//| TIDAK ADA entry (tidak ada ChaseOK — zona sendiri yang membatasi    |
+//| harga entry; tidak ada SetupFresh — setup hidup sampai 12 bar M5).  |
+//+------------------------------------------------------------------+
+string SantaiStage()
+{
+   if(g_sanDir == 0) return "WAIT";
+   return "SETUP " + g_sanKind;   // "SETUP OB" / "SETUP FVG" / "SETUP SD" / "SETUP SWEEP"
+}
+
+// Cari setup M5 searah bias dan simpan zonanya. Hanya bila belum ada
+// setup tersimpan (setup yang sedang menunggu retest tidak diganti).
+// Prioritas: OB -> FVG -> S&D/SNR -> sweep. Dipanggil tiap tick dari
+// OnTick setelah ComputeScores (detektor sudah dihitung dari bar tertutup).
+void SantaiScanSetup()
+{
+   if(g_sanDir != 0) return;
+   if(g_bias == 0) return;
+   int dir = g_bias;
+   double zLo = 0, zHi = 0;
+   string kind = "";
+   double tol = InpZoneTolATR * g_atr;
+   double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+   double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   if(dir == 1)
+   {
+      if(g_hasObL)
+      {
+         zLo = g_obLoL; zHi = g_obHiL; kind = "OB";
+      }
+      else if(g_hasFvgL)
+      {
+         zLo = g_fvgLoL; zHi = g_fvgHiL; kind = "FVG";
+      }
+      else if(InpUseSupplyDemand)
+      {
+         for(int i = 0; i < g_sdDemCount; i++)
+         {
+            if(ask >= g_sdDemLow[i] - tol && ask <= g_sdDemHigh[i] + tol)
+            {
+               zLo = g_sdDemLow[i]; zHi = g_sdDemHigh[i]; kind = "SD";
+               break;
+            }
+         }
+      }
+      if(kind == "" && g_hasSweepL)
+      {
+         // Sweep: zona = level swing yang disapu +- 0.1 ATR.
+         zLo = g_sweepLvlL - 0.1 * g_atr; zHi = g_sweepLvlL + 0.1 * g_atr; kind = "SWEEP";
+      }
+   }
+   else // dir == -1
+   {
+      if(g_hasObS)
+      {
+         zLo = g_obLoS; zHi = g_obHiS; kind = "OB";
+      }
+      else if(g_hasFvgS)
+      {
+         zLo = g_fvgLoS; zHi = g_fvgHiS; kind = "FVG";
+      }
+      else if(InpUseSupplyDemand)
+      {
+         for(int i = 0; i < g_sdSupCount; i++)
+         {
+            if(bid >= g_sdSupLow[i] - tol && bid <= g_sdSupHigh[i] + tol)
+            {
+               zLo = g_sdSupLow[i]; zHi = g_sdSupHigh[i]; kind = "SD";
+               break;
+            }
+         }
+      }
+      if(kind == "" && g_hasSweepS)
+      {
+         zLo = g_sweepLvlS - 0.1 * g_atr; zHi = g_sweepLvlS + 0.1 * g_atr; kind = "SWEEP";
+      }
+   }
+   if(kind == "" || zHi <= zLo) return;
+   g_sanDir = dir;
+   g_sanZoneLo = zLo; g_sanZoneHi = zHi;
+   g_sanKind = kind;
+   g_sanBarTime = g_m15[1].time;
+   g_lastEvent = StringFormat("SANTAI setup %s %s @ %.5f-%.5f — tunggu retest M1",
+                              kind, (dir == 1 ? "BUY" : "SELL"), zLo, zHi);
+   Print(g_lastEvent);
+}
+
+// Cek retest M1 atas setup yang tersimpan. true + dir = retest
+// terkonfirmasi (bar M1 tertutup menyentuh zona lalu close kembali
+// searah bias). false = belum retest, atau setup dibuang (kadaluarsa /
+// close M1 menembus zona melawan bias).
+bool SantaiCheckRetest(int &dir)
+{
+   dir = 0;
+   if(g_sanDir == 0) return false;
+   // Kadaluarsa: setup lebih tua dari 12 bar M5 (dihitung dari waktu bar).
+   if(g_m15[1].time - g_sanBarTime > 12 * (int)PeriodSeconds(PERIOD_M5))
+   {
+      Print("SANTAI setup ", g_sanKind, " kadaluarsa (>12 bar M5) — dibuang");
+      g_sanDir = 0; g_sanKind = ""; g_sanBarTime = 0;
+      return false;
+   }
+   if(g_m1retCount < 2) return false;
+   if(g_sanDir == 1)
+   {
+      // Invalidasi: bar M1 tertutup menembus zona ke bawah.
+      if(g_m1ret[1].close < g_sanZoneLo)
+      {
+         Print("SANTAI setup ", g_sanKind, " gugur — M1 close menembus zona ke bawah");
+         g_sanDir = 0; g_sanKind = ""; g_sanBarTime = 0;
+         return false;
+      }
+      // Retest: sumbu M1 menyentuh zona, close kembali di atas tepi atas zona.
+      if(g_m1ret[1].low <= g_sanZoneHi && g_m1ret[1].close > g_sanZoneHi)
+      {
+         dir = 1;
+         return true;
+      }
+   }
+   else // g_sanDir == -1
+   {
+      // Invalidasi: bar M1 tertutup menembus zona ke atas.
+      if(g_m1ret[1].close > g_sanZoneHi)
+      {
+         Print("SANTAI setup ", g_sanKind, " gugur — M1 close menembus zona ke atas");
+         g_sanDir = 0; g_sanKind = ""; g_sanBarTime = 0;
+         return false;
+      }
+      // Retest: sumbu M1 menyentuh zona, close kembali di bawah tepi bawah zona.
+      if(g_m1ret[1].high >= g_sanZoneLo && g_m1ret[1].close < g_sanZoneLo)
+      {
+         dir = -1;
+         return true;
+      }
+   }
+   return false;
+}
+
+// Entry Santai: 3 gerbang (bias M15 + setup M5 tersimpan + retest M1).
+// Guard yang dipakai SAMA dengan TryEntry (spread, sesi, gerbang jam
+// flat, RegimeOK, VolatilityOK, volume sepi, anggaran loss harian,
+// veto zona lawan, cek broker, 1 entry per bar M1, cooldown 30 dtk).
+// Yang TIDAK dipakai: skor /8 (QualSetup/SetupFresh/ChaseOK) —
+// Santai tidak punya skor; harga entry dibatasi zona retest itu sendiri.
+void TryEntrySantai()
+{
+   if(!g_tradingEnabled || g_dailyLimitHit) return;
+   if(g_tradesToday >= g_maxTrades) return;   // maks trade/hari mode aktif (per instance)
+   ulong t;
+   if(HasOwnPosition(t)) return;   // max 1 open position per symbol
+   // v1.20 audit #7 (diterapkan ke bar M1): 1 entry per bar retest +
+   // cooldown 30 detik setelah order gagal.
+   if(TimeCurrent() < g_nextTry || g_lastEntryBar == g_m1ret[1].time) return;
+   if(!SpreadOK())
+   {
+      SetBlockReason("SKIP: spread terlalu lebar");
+      return;
+   }
+   if(!SessionOK())
+   {
+      SetBlockReason(StringFormat("SKIP: di luar jam sesi (%02d:00-%02d:00 GMT)",
+                                  InpSessionStartGMT, InpSessionEndGMT));
+      return;
+   }
+   // v1.20 audit #5: gerbang entry setelah jam flat.
+   if(InpUseFlatHour)
+   {
+      MqlDateTime fd;
+      TimeToStruct(GmtNow(), fd);
+      if(fd.hour >= InpFlatHourGMT) return;
+   }
+
+   // Gerbang 1 — bias M15 (dari ComputeScores).
+   if(g_bias == 0) return;
+   // Gerbang 2 + 3 — setup M5 tersimpan + retest M1 terkonfirmasi.
+   int dir = 0;
+   if(!SantaiCheckRetest(dir)) return;
+   // Bias bisa berbalik sejak setup disimpan — setup lawan bias gugur.
+   if(dir != g_bias)
+   {
+      Print("SANTAI setup ", g_sanKind, " gugur — bias berbalik");
+      g_sanDir = 0; g_sanKind = ""; g_sanBarTime = 0;
+      return;
+   }
+
+   // Adaptive gates — sama seperti TryEntry.
+   if(!RegimeOK())
+   {
+      SetBlockReason(StringFormat("SKIP: ranging — ADX %s %.1f < min %d", TfText(g_tfBias), g_adx, InpMinADX));
+      return;
+   }
+   if(!VolatilityOK())
+   {
+      SetBlockReason(StringFormat("SKIP: volatilitas abnormal — ATR %.2fx dari rata-rata (batas %.2f-%.2f)",
+                                  g_atrRatio, InpATRMinRatio, InpATRMaxRatio));
+      return;
+   }
+   // JPN225 idea 1 (v1.19): filter volume sepi — OFF default.
+   if(!QuietVolumeOK())
+   {
+      if(g_qvRelVol < 0)
+         SetBlockReason(StringFormat("SKIP: data volume < min %d hari — belum cukup data",
+                                     InpRelVolumeMinDays));
+      else
+         SetBlockReason(StringFormat("SKIP: volume tidak sepi — RelVolume %.2f >= %.2f",
+                                     g_qvRelVol, InpRelVolumeMax));
+      return;
+   }
+
+   double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+   double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   double point = _Point;
+   int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
+
+   // SL: struktur M5 (swing) atau g_slAtrMult x ATR M5 — mana yang lebih
+   // lebar, cap g_slAtrCap x ATR (tabel mode Santai = Scalping).
+   int idxH = -1, idxL = -1;
+   double swingH = LastSwingHigh(idxH);
+   double swingL = LastSwingLow(idxL);
+   double slDist = g_slAtrMult * g_atr;
+   // v1.20 audit #12: SL diukur dari sisi ENTRY + buffer 0.1 ATR.
+   double buf = 0.1 * g_atr;
+   if(dir == 1 && swingL > 0)
+      slDist = MathMax(slDist, (ask - swingL) + buf);
+   if(dir == -1 && swingH > 0)
+      slDist = MathMax(slDist, (swingH - bid) + buf);
+   slDist = MathMin(slDist, g_slAtrCap * g_atr);
+   if(slDist <= 0) return;
+
+   double actualRiskPct = 0.0;
+   double lot = CalcLot(slDist / point, actualRiskPct);
+   if(lot <= 0) return;
+   if(actualRiskPct > InpMaxRiskPercent)
+   {
+      SetBlockReason(StringFormat("SKIP: real risk %.1f%% > max %.1f%% (min-lot floor, $10 cent)",
+                                  actualRiskPct, InpMaxRiskPercent));
+      return;
+   }
+   // v1.20 audit #2: anggaran loss harian.
+   double lossAtLot = AccountInfoDouble(ACCOUNT_BALANCE) * actualRiskPct / 100.0;
+   double budget = g_dayStartEquity * InpDailyLossPct / 100.0 + g_dailyPnL;
+   if(lossAtLot > budget)
+   {
+      SetBlockReason("SKIP: risiko trade > sisa jatah loss harian");
+      return;
+   }
+
+   double sl, tp, entry;
+   if(dir == 1)
+   {
+      entry = ask;
+      sl = NormalizeDouble(entry - slDist, digits);
+      tp = NormalizeDouble(entry + slDist * g_rrMult, digits);
+   }
+   else
+   {
+      entry = bid;
+      sl = NormalizeDouble(entry + slDist, digits);
+      tp = NormalizeDouble(entry - slDist * g_rrMult, digits);
+   }
+
+   // Veto zona lawan (v1.13).
+   if(InpUseSupplyDemand)
+   {
+      double blockPrice = 0.0;
+      if(OpposingZoneBlocks(dir, entry, tp, blockPrice))
+      {
+         SetBlockReason(StringFormat("SKIP: zona %s segar di %.5f menghadang TP %.5f — S&D veto",
+                                     (dir == 1 ? "supply" : "demand"), blockPrice, tp));
+         return;
+      }
+   }
+
+   // v1.20 audit #7: cek broker sebelum kirim order.
+   double stopsLevel = (double)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL);
+   if(slDist / point < stopsLevel) return;
+   if((ask - bid) > 0.2 * slDist) return;
+   double marginNeed = 0.0;
+   if(!OrderCalcMargin((dir == 1) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL, _Symbol, lot, entry, marginNeed) ||
+      marginNeed > AccountInfoDouble(ACCOUNT_MARGIN_FREE))
+      return;
+
+   trade.SetExpertMagicNumber(InpMagic);
+   trade.SetDeviationInPoints(10);
+   bool ok = (dir == 1) ? trade.Buy(lot, _Symbol, entry, sl, tp, "EnigmaSMC")
+                        : trade.Sell(lot, _Symbol, entry, sl, tp, "EnigmaSMC");
+   if(!ok)
+   {
+      g_lastEvent = "Entry FAILED: " + trade.ResultRetcodeDescription();
+      Print(g_lastEvent);
+      g_nextTry = TimeCurrent() + 30;   // v1.20 audit #7: jeda 30 detik sebelum coba lagi
+      return;
+   }
+   string sanKind = g_sanKind;   // simpan dulu — setup dibersihkan di bawah
+   g_openTicket = trade.ResultOrder();
+   g_openEntry = entry; g_openSL = sl; g_openTP = tp; g_openDir = dir;
+   g_lastEntryBar = g_m1ret[1].time;   // v1.20 audit #7: 1 entry per bar retest M1
+   g_beMoved = false;
+   g_openRiskUSC = AccountInfoDouble(ACCOUNT_BALANCE) * actualRiskPct / 100.0;
+   ulong pt;
+   if(HasOwnPosition(pt)) g_openPosId = (ulong)PositionGetInteger(POSITION_IDENTIFIER);
+   g_tradesToday++;
+   g_state = STATE_ENTRY;
+   g_sanDir = 0; g_sanKind = ""; g_sanBarTime = 0;   // setup sudah dipakai — scan setup baru
+   string dirTxt = (dir == 1) ? "BUY" : "SELL";
+   g_lastEvent = StringFormat("ENTRY SANTAI %s %.2f lots @ %.5f  SL %.5f  TP %.5f  [%s retest]",
+                              dirTxt, lot, entry, sl, tp, sanKind);
+   Print(g_lastEvent);
+   QueueTelegram(StringFormat(   // v1.20: antre (OnTick path)
+      "EnigmaSMC EA: ENTRY SANTAI %s %s\nLot: %.2f (real risk %.1f%%)\nEntry: %.5f\nSL: %.5f\nTP: %.5f (%.2fR)\nSetup: %s retest M1",
+      dirTxt, _Symbol, lot, actualRiskPct, entry, sl, tp, g_rrMult,
+      sanKind));
+}
+
+//+------------------------------------------------------------------+
 //| Manage open position: breakeven at +g_beR (per mode)              |
 //+------------------------------------------------------------------+
 void ManagePosition()
@@ -1870,10 +2267,10 @@ void ManageFlatRule()
 void ManageQuickProfit()
 {
    if(!InpUseQuickProfit) return;
-   // v1.25: quick profit hanya di Scalping ($0.20) + Intraday Quick
-   // ($1.00). Intraday Normal: quick profit MATI walau input ON.
-   if(g_mode != "scalping" && g_mode != "intraday_quick") return;
-   double thresholdUSD = (g_mode == "scalping") ? InpQuickProfitUSD : InpQuickProfitUSDIntraday;
+   // v1.26: quick profit hanya di Scalping + Santai ($0.20) dan Intraday
+   // Quick ($1.00). Intraday Normal: quick profit MATI walau input ON.
+   if(g_mode != "scalping" && g_mode != "santai" && g_mode != "intraday_quick") return;
+   double thresholdUSD = (g_mode == "intraday_quick") ? InpQuickProfitUSDIntraday : InpQuickProfitUSD;
    if(thresholdUSD <= 0) return;
    ulong t;
    if(!HasOwnPosition(t)) return;
@@ -2201,7 +2598,10 @@ void UpdateDashboard()
    vals[DASH_R_STATE]   = StateText(g_state);
    vals[DASH_R_BIAS]    = biasTxt;
    // Score: hanya sisi aktif (pendek — muat di panel 380px). BUY/SELL, bukan LONG/SHORT.
-   if(g_scoreLong > 0 && g_scoreLong >= g_scoreShort)
+   // v1.26 Santai: TIDAK ada skor /8 — tampilkan tahap setup ("WAIT" / "SETUP OB" / dst).
+   if(g_mode == "santai")
+      vals[DASH_R_SCORE] = SantaiStage();
+   else if(g_scoreLong > 0 && g_scoreLong >= g_scoreShort)
       vals[DASH_R_SCORE] = StringFormat("BUY %d/%d", g_scoreLong, ScoreMax());
    else if(g_scoreShort > 0)
       vals[DASH_R_SCORE] = StringFormat("SELL %d/%d", g_scoreShort, ScoreMax());
@@ -2286,6 +2686,18 @@ string DashboardText()
    double balance = AccountInfoDouble(ACCOUNT_BALANCE);
    double equity  = AccountInfoDouble(ACCOUNT_EQUITY);
    string biasTxt = (g_bias == 1) ? "BULLISH (BUY)" : (g_bias == -1 ? "BEARISH (SELL)" : "—");
+   // v1.26 Santai: TIDAK ada skor /8 — /status menampilkan tahap setup, bukan skor.
+   if(g_mode == "santai")
+   {
+      string txt = StringFormat(
+         "EnigmaSMC EA — %s\nState : %s\nMode : %s (%s / %s)\nBias %s : %s\nSantai : %s\nBalance : %.0f USC (%.2f USD)  Equity : %.0f USC\nSpread : Melebar %.1f pips\nOpen P/L : %.2f USC  Trades today : %d  Daily P/L : %.2f USC\nLast : %s",
+         _Symbol, StateText(g_state), ModeLabel(g_mode), TfText(g_tfBias), TfText(g_tfEntry), TfText(g_tfBias), biasTxt,
+         SantaiStage(),
+         balance, balance / 100.0, equity, SpreadPips(),
+         OpenPositionProfit(), g_tradesToday, g_dailyPnL,
+         g_lastEvent);
+      return txt;
+   }
    string txt = StringFormat(
       "EnigmaSMC EA — %s\nState : %s\nMode : %s (%s / %s)\nBias %s : %s\nBUY score : %d/%d  %s\nSELL score : %d/%d  %s\nBalance : %.0f USC (%.2f USD)  Equity : %.0f USC\nSpread : Melebar %.1f pips\nOpen P/L : %.2f USC  Trades today : %d  Daily P/L : %.2f USC\nLast : %s",
       _Symbol, StateText(g_state), ModeLabel(g_mode), TfText(g_tfBias), TfText(g_tfEntry), TfText(g_tfBias), biasTxt,
@@ -2350,6 +2762,7 @@ int OnInit()
    // kode mengasumsikan [0]=bar berjalan, [1]=bar tertutup terakhir.
    ArraySetAsSeries(g_m15, true);
    ArraySetAsSeries(g_h1, true);
+   ArraySetAsSeries(g_m1ret, true);   // v1.26 Santai: [0]=bar M1 berjalan, [1]=bar M1 tertutup terakhir
    // Mode awal dari input (tidak valid → intraday, default aman).
    // v1.20 audit #17: case-insensitive + Print saat fallback (sebelumnya
    // "Scalping" jatuh diam-diam ke intraday tanpa jejak).
@@ -2396,7 +2809,7 @@ int OnInit()
    }
    g_lastEvent = g_tradingEnabled ? "EA loaded — trading ENABLED (InpStartEnabled)"
                                   : "EA loaded — send /start in Telegram to enable trading";
-   Print("EnigmaSMC_EA v1.25 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
+   Print("EnigmaSMC_EA v1.26 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
          " (", ModeDesc(g_mode), "). Trading starts ",
          g_tradingEnabled ? "ENABLED." : "STOPPED; use Telegram /start.");
    if(TelegramEnabled())
@@ -2435,7 +2848,10 @@ void OnTick()
    ManageQuickProfit();   // v1.22 — tutup cepat saat floating profit >= ambang (bila ON)
    if(!RefreshData()) { UpdateDashboard(); return; }
    ComputeScores();
-   TrackSetup();   // re-validate setup on the latest closed bar
+   if(g_mode == "santai")
+      SantaiScanSetup();   // v1.26: cari setup M5 (tanpa skor /8)
+   else
+      TrackSetup();   // re-validate setup on the latest closed bar
    // Pipeline state for the dashboard (logged on every transition)
    ulong t;
    EnigmaState newState;
@@ -2449,7 +2865,17 @@ void OnTick()
    else
    {
       int qDir = 0, qScore = 0;
-      if(QualSetup(qDir, qScore) && RegimeOK() && VolatilityOK() && SetupFresh())
+      // v1.26 Santai: pipeline mengikuti tahap setup, bukan skor /8.
+      if(g_mode == "santai")
+      {
+         if(g_sanDir != 0)
+            newState = STATE_EKSEKUSI;   // setup M5 tersimpan — menunggu retest M1
+         else if(g_bias != 0)
+            newState = STATE_ANALISA;    // bias OK — scan setup M5
+         else
+            newState = STATE_SCAN;
+      }
+      else if(QualSetup(qDir, qScore) && RegimeOK() && VolatilityOK() && SetupFresh())
          newState = STATE_EKSEKUSI;   // validated — waiting for entry conditions
       else if(MathMax(g_scoreLong, g_scoreShort) >= 3)
          newState = STATE_ANALISA;    // setup forming, or blocked by a filter
@@ -2464,7 +2890,12 @@ void OnTick()
       g_state = newState;
    }
    if(g_tradingEnabled && !g_dailyLimitHit)
-      TryEntry();
+   {
+      if(g_mode == "santai")
+         TryEntrySantai();   // v1.26: 3 gerbang (bias + setup + retest), tanpa skor /8
+      else
+         TryEntry();
+   }
    UpdateDashboard();
 }
 
