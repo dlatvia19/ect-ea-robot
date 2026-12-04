@@ -129,6 +129,36 @@ v1.20 gagal compile di MetaEditor (1 error, 4 warnings). Penyebabnya ketemu dari
 
 v1.21 = v1.20 persis secara logika (diff hanya 7 baris: 3 cast + 2 baris fix StringToLower + bump versi). Rencana backtest v1.20 di atas berlaku penuh untuk v1.21 — **JANGAN compile/backtest v1.20 lagi, pakai v1.21**.
 
+### v1.22 (quick profit — tutup cepat saat biru, jangan tunggu TP)
+
+Permintaan owner: begitu floating profit menyentuh **$0.20** (atau lebih), tutup langsung — jangan tunggu TP. Input baru (default ON, sesuai permintaan):
+
+- `InpUseQuickProfit = true` — tutup cepat ON/OFF.
+- `InpQuickProfitUSD = 0.20` — ambang profit dalam USD (0.20 = $0.20). Akun cent: 1 USD = 100 USC, jadi ambang = 20 USC. `POSITION_PROFIT` sudah bersih spread, jadi +$0.20 floating = +$0.20 bersih.
+- Cara kerja: tiap tick, bila ada posisi sendiri dan floating profit >= ambang → `CloseOwnPosition("quick profit +$X.XX")`. Dicatat sebagai **CLOSED: QUICK PROFIT** (dihitung win, P/L masuk daily P/L) + Telegram. Berjalan sebelum RefreshData (tidak butuh indikator). Bila close gagal, flag direset supaya tidak salah label. Flat exit (jam 20 GMT) tetap jalan duluan bila keduanya kena di tick yang sama.
+
+**Hitungan jujur — baca sebelum backtest:** SL Intraday ≈ 1,5×ATR ≈ $1,50–2,50 per 0,01 lot, sementara quick profit cuma $0,20. Satu SL menghapus ~10 kali quick win — strategi ini butuh win rate **>90%** untuk impas. Itu jauh di atas win rate strategi SMC pada umumnya (40–60%). Jadi ekspektasi matematisnya kemungkinan NEGATIF: banyak win kecil, sesekali loss besar. Alasan owner tetap minta: profit kecil tapi sering terasa di akun $10, dan TP penuh sering keburu berbalik sebelum kena. **Backtest yang menentukan:** jalankan baseline v1.22 (quick ON) lalu bandingkan dengan `InpUseQuickProfit = false` di periode dan simbol yang sama — bila PF quick-ON lebih rendah, matikan fiturnya (atau naikkan ambang ke $0,50/$1,00). Jangan pakai live sebelum perbandingan ini jelas.
+
+### v1.23 (quick profit HANYA mode Scalping)
+
+Klarifikasi owner: tutup cepat $0,20 itu untuk **mode Scalping**; Intraday beda (pakai TP normal). Perubahan: `ManageQuickProfit()` langsung return bila `g_mode != "scalping"` — di Intraday, quick profit tidak aktif walau `InpUseQuickProfit = true`. Logika lain tidak berubah. Backtest: baseline Scalping pakai v1.23 (quick ON) vs `InpUseQuickProfit = false`; baseline Intraday pakai v1.23 sama dengan v1.22/v1.21 (quick tidak berpengaruh di Intraday).
+
+### v1.24 (quick profit ambang per mode)
+
+Owner setuju Intraday punya ambang sendiri: **Scalping $0,20, Intraday $1,00** (input baru `InpQuickProfitUSDIntraday = 1.00`). `ManageQuickProfit()` sekarang memilih ambang dari `g_mode` (bukan lagi gate Scalping saja). Hitungan jujur Intraday: SL ~$1,50–2,50 vs ambang $1,00 → butuh win rate ~60–70% untuk impas — lebih masuk akal daripada $0,20, tapi tetap menuntut; backtest yang menentukan (bandingkan ambang $1,00 vs TP normal di Intraday).
+
+### v1.25 (mode ke-3: Intraday Quick — pilih lewat mode, bukan ubah input)
+
+Owner (2026-12-04): "INTRADAY NORMAL DAN INTRADAY QUICK PROFIT. Jadi ga perlu ubah-ubah lagi manual." Sekarang ada **3 mode** — pilih di website (/ea) atau `InpDefaultMode`, EA mengikuti:
+
+| Mode | Parameter | Quick profit |
+|---|---|---|
+| `scalping` | Bias M15 + entry M5, SL 0.7xATR (cap 1.5x), TP 1.0xATR (1.43R), BE +0.7R, maks 10/hari | **ON $0,20** (`InpQuickProfitUSD`) |
+| `intraday` (default) | Bias H1 + entry M15, SL 1.5xATR (cap 3x), TP SL x 1.5R, BE +1R, maks 3/hari | **MATI** — TP normal |
+| `intraday_quick` (BARU) | **IDENTIK `intraday`** (semua parameter sama) | **ON $1,00** (`InpQuickProfitUSDIntraday`) |
+
+`ManageQuickProfit()` aktif hanya bila `g_mode` = `scalping` atau `intraday_quick`; di `intraday` quick profit MATI walau `InpUseQuickProfit = true`. Input `InpUseQuickProfit` / `InpQuickProfitUSD` / `InpQuickProfitUSDIntraday` tetap ada sebagai override lanjutan (default tidak perlu diubah). `IsValidMode` menerima ketiga mode; perintah bridge `{"action":"mode","mode":"intraday_quick"}` diterima lewat jalur yang sama seperti `scalping`/`intraday`; `swing` tetap diabaikan + log. Label dashboard: "Intraday Quick" (sub-header tidak berubah geometrinya). **Backtest:** baseline `intraday` (Normal) = sama dengan v1.24 Intraday quick-OFF; baseline `intraday_quick` = sama dengan v1.24 Intraday quick-$1,00; Scalping tidak berubah dari v1.24. Bandingkan ketiganya di periode/simbol yang sama (EURUSD + XAUUSD, Jun–Des 2026, real ticks, `InpStartEnabled = true`) — mode yang menang dilihat dari Profit Factor + Max Drawdown, bukan dari jumlah win saja.
+
 ## Inputs
 
 | Input | Default | Meaning |

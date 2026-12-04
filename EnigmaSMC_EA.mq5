@@ -1,6 +1,6 @@
 //+------------------------------------------------------------------+
 //|                                              EnigmaSMC_EA.mq5    |
-//|  EnigmaSMC EA v1.20 — SUPER (SMC + Supply & Demand + JPN225 ideas + audit fixes)  |
+//|  EnigmaSMC EA v1.25 — SUPER (SMC + Supply & Demand + JPN225 ideas + audit fixes)  |
 //|  Smart Money Concept + Supply & Demand + Volume Profile EA (MT5)  |
 //|  Cent account $10 (= 1,000 USC). Telegram controlled.             |
 //|                                                                    |
@@ -10,6 +10,9 @@
 //|               rezim & volatilitas lolos), menunggu kondisi entry     |
 //|   ENTRY     — posisi terbuka, SL/TP terpasang, breakeven di +R mode  |
 //|   TP        — hasil: TP kena (atau SL kena — itu juga hasil)          |
+//|   QUICK (v1.22): tutup cepat saat floating profit >= ambang USD,    |
+//|   jangan tunggu TP — Scalping $0.20, Intraday Quick $1.00 (v1.25).  |
+//|   Intraday Normal: quick profit MATI, pakai TP normal.              |
 //|  Filter adaptif: ADX timeframe bias (skip saat ranging), ATR vs      |
 //|  rata-ratanya (skip saat pasar mati atau meledak), veto bias,         |
 //|  no-chase (skip kalau harga sudah lari > 0.5 ATR dari bar sinyal,     |
@@ -51,13 +54,16 @@
 //|  mode. InpDefaultMode = mode saat EA pertama dipasang.               |
 //|    intraday (default, = perilaku v1.11 persis): bias H1 + entry     |
 //|      M15, SL 1.5xATR (struktur, cap 3xATR), TP = SL x 1.5R,         |
-//|      breakeven +1R, maks 3 trade/hari.                               |
+//|      breakeven +1R, maks 3 trade/hari. QUICK PROFIT MATI.           |
+//|    intraday_quick (v1.25): parameter IDENTIK dengan intraday,       |
+//|      tapi quick profit NYALA $1.00 (tutup cepat, jangan tunggu TP). |
 //|    scalping: bias M15 + entry M5, SL 0.7xATR (cap 1.5xATR),         |
 //|      TP 1.0xATR (= SL x 1.43R), breakeven +0.7R, maks 10/hari.       |
-//|  SWING DITUNDA (v1.19, permintaan user 2026-12-04): EA hanya punya  |
-//|  2 mode — Scalping + Intraday. Perintah bridge mode "swing"         |
-//|  diabaikan + dicatat di log (mode aktif tidak berubah). Swing bisa  |
-//|  kembali nanti kalau user minta.                                     |
+//|      Quick profit NYALA $0.20.                                      |
+//|  SWING DITUNDA (v1.19, permintaan user 2026-12-04): EA punya 3      |
+//|  mode — Scalping + Intraday + Intraday Quick. Perintah bridge mode  |
+//|  "swing" diabaikan + dicatat di log (mode aktif tidak berubah).     |
+//|  Swing bisa kembali nanti kalau user minta.                         |
 //|  CATATAN JUJUR: brief awal menulis intraday "SL 1xATR", tapi kode    |
 //|  v1.11 memakai SL dasar 1.5xATR — v1.12 MEMPERTAHANKAN 1.5xATR       |
 //|  untuk intraday supaya perilaku default IDENTIK dengan v1.11.        |
@@ -141,7 +147,7 @@
 //|   tetap berlaku (tes v1.18 di periode yang sama).                   |
 //+------------------------------------------------------------------+
 #property copyright "EnigmaSMC_EA — paper/demo first, no profit promise"
-#property version   "1.21"
+#property version   "1.25"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -170,7 +176,7 @@ input bool   InpUseBreakeven    = true;        // Move SL to breakeven at +g_beR
 //   Parameter RR / maks trade/hari / SL-ATR / breakeven TIDAK lagi input
 //   terpisah — semuanya diatur tabel mode (lihat header). Intraday =
 //   nilai v1.11 persis (RR 1.5, maks 3/hari).
-input string InpDefaultMode     = "intraday";  // Mode saat EA pertama dipasang: "scalping" | "intraday"
+input string InpDefaultMode     = "intraday";  // Mode saat EA pertama dipasang: "scalping" | "intraday" | "intraday_quick"
 //--- inputs: strategy
 input int    InpMinScore        = 5;           // Minimum confluence score to enter (of 7; +1 bila S&D aktif → ambang efektif 6/8)
 input int    InpATRPeriod       = 14;          // ATR period (entry TF)
@@ -196,6 +202,9 @@ input int    InpRelVolumeDays   = 20;          // Hari trading untuk baseline vo
 input int    InpRelVolumeMinDays = 7;          // Minimal hari data, kalau kurang -> tidak ada trade
 input bool   InpUseFlatHour     = false;       // Tutup semua posisi di jam tertentu (GMT) ON/OFF
 input int    InpFlatHourGMT     = 20;          // Jam tutup (GMT) — default = akhir sesi London+NY (0-23)
+input bool   InpUseQuickProfit  = true;        // Tutup cepat saat floating profit >= ambang (USD) — jangan tunggu TP (v1.22; aktif hanya Scalping + Intraday Quick sejak v1.25)
+input double InpQuickProfitUSD  = 0.20;        // Ambang profit (USD) tutup cepat mode Scalping — 0.20 = $0.20 (v1.22)
+input double InpQuickProfitUSDIntraday = 1.00;  // Ambang profit (USD) tutup cepat mode Intraday Quick — 1.00 = $1.00 (v1.24)
 //--- inputs: filters
 input int    InpMaxSpreadPoints = 30;          // Max spread in points (0 = no limit)
 input int    InpMaxSpreadPointsBTC = 5000;     // Max spread (points) bila _Digits <= 2 (BTCUSD) — 30 pts = $0,30 akan memblokir hampir semua entry BTC; verifikasi spread live di VPS dan sesuaikan (v1.20 M3)
@@ -272,7 +281,7 @@ datetime g_lastBridgeBeat = 0;    // last heartbeat sent to the website (bridge)
 //   tapi isinya mengikuti mode aktif: g_m15[] = bar timeframe ENTRY
 //   (M5/M15/H1), g_h1[] = bar timeframe BIAS (M15/H1/H4). Jangan baca
 //   nama variabel sebagai timeframe literal.
-string   g_mode = "intraday";     // mode aktif EA ini ("scalping"|"intraday")
+string   g_mode = "intraday";     // mode aktif EA ini ("scalping"|"intraday"|"intraday_quick")
 ENUM_TIMEFRAMES g_tfBias  = PERIOD_H1;   // timeframe bias (per mode)
 ENUM_TIMEFRAMES g_tfEntry = PERIOD_M15;  // timeframe entry/struktur (per mode)
 double   g_slAtrMult = 1.5;       // SL dasar (x ATR entry-TF)
@@ -298,6 +307,7 @@ datetime g_sdScanBarTime = 0;         // waktu bar tertutup terakhir saat scan z
 datetime g_qvBarTime = 0;              // waktu bar tertutup terakhir saat RelVolume dihitung
 double   g_qvRelVol = -1.0;            // RelVolume terakhir (cache, -1 = data kurang)
 bool     g_flatClosed = false;         // true bila posisi terakhir ditutup flat exit
+bool     g_quickClosed = false;        // true bila posisi terakhir ditutup quick profit (v1.22)
 int      g_flatHour = -1;              // jam GMT saat flat exit terjadi
 //--- v1.20 audit fixes runtime
 datetime g_lastEntryBar = 0;           // waktu bar sinyal entry terakhir (audit #7: 1 entry per bar)
@@ -536,21 +546,23 @@ string TfText(ENUM_TIMEFRAMES tf)
 
 bool IsValidMode(const string mode)
 {
-   // v1.19: hanya 2 mode — Scalping + Intraday. Swing DITUNDA
-   // (permintaan user 2026-12-04), bisa kembali nanti.
-   return (mode == "scalping" || mode == "intraday");
+   // v1.25: 3 mode — Scalping + Intraday + Intraday Quick.
+   // Swing DITUNDA (v1.19, permintaan user 2026-12-04), bisa kembali nanti.
+   return (mode == "scalping" || mode == "intraday" || mode == "intraday_quick");
 }
 
 string ModeLabel(const string mode)
 {
    if(mode == "scalping") return "Scalping";
+   if(mode == "intraday_quick") return "Intraday Quick";
    return "Intraday";
 }
 
 string ModeDesc(const string mode)
 {
-   if(mode == "scalping") return "Bias M15 + entry M5 · SL 0.7xATR / TP 1.0xATR · maks 10 trade/hari";
-   return "Bias H1 + entry M15 · SL 1.5xATR / TP 1.5R · maks 3 trade/hari";
+   if(mode == "scalping") return "Bias M15 + entry M5 · SL 0.7xATR / TP 1.0xATR · maks 10 trade/hari · Quick $0.20";
+   if(mode == "intraday_quick") return "Bias H1 + entry M15 · SL 1.5xATR / TP 1.5R · maks 3 trade/hari · Quick $1.00";
+   return "Bias H1 + entry M15 · SL 1.5xATR / TP 1.5R · maks 3 trade/hari · Quick MATI";
 }
 
 // Isi parameter mode ke variabel runtime (tanpa menyentuh indikator).
@@ -561,6 +573,11 @@ void SetModeParams(const string mode)
    {
       g_tfBias = PERIOD_M15; g_tfEntry = PERIOD_M5;
       g_slAtrMult = 0.7; g_slAtrCap = 1.5; g_rrMult = 1.43; g_beR = 0.7; g_maxTrades = 10;
+   }
+   else if(mode == "intraday_quick") // v1.25 — IDENTIK intraday, beda hanya quick profit ($1.00)
+   {
+      g_tfBias = PERIOD_H1; g_tfEntry = PERIOD_M15;
+      g_slAtrMult = 1.5; g_slAtrCap = 3.0; g_rrMult = 1.5; g_beR = 1.0; g_maxTrades = 3;
    }
    else // "intraday" — nilai v1.11 persis
    {
@@ -641,8 +658,9 @@ void ApplyModeCommand(const string mode)
    if(mode == "swing")
    {
       // Swing DITUNDA (v1.19, permintaan user) — hanya Scalping +
-      // Intraday. Perintah swing diabaikan, mode aktif tidak berubah.
-      Print("Bridge command mode 'swing' diabaikan — Swing ditunda (v1.19), hanya Scalping/Intraday.");
+      // Intraday + Intraday Quick. Perintah swing diabaikan, mode aktif
+      // tidak berubah.
+      Print("Bridge command mode 'swing' diabaikan — Swing ditunda (v1.19), hanya Scalping/Intraday/Intraday Quick.");
       return;
    }
    if(!IsValidMode(mode))
@@ -715,7 +733,7 @@ void SendHeartbeat()
          DoubleToString(lcLot, 2), DoubleToString(lcProfit, 2), (long)lcTime);
    }
    string json = StringFormat(
-      "{\"magic\":%I64u,\"version\":\"1.21\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
+      "{\"magic\":%I64u,\"version\":\"1.25\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
       "\"balance\":%s,\"equity\":%s,\"margin\":%s,\"freeMargin\":%s,\"marginLevel\":%s,\"floatingPnL\":%s,"
       "\"tradesToday\":%d,\"dailyPnL\":%s,\"lastClosedPnL\":%s,"
       "\"lastEvent\":\"%s\",\"reportedAt\":\"%s\",\"position\":%s,\"lastClosed\":%s}",
@@ -1844,6 +1862,30 @@ void ManageFlatRule()
    if(HasOwnPosition(t2)) g_flatClosed = false;   // close gagal — jangan labeli flat nanti
 }
 
+// Tutup cepat saat biru (v1.22): floating profit >= ambang -> close
+// sekarang, jangan tunggu TP. Ambang dalam USD, dikonversi ke USC
+// (akun cent: 1 USD = 100 USC). POSITION_PROFIT sudah bersih spread,
+// jadi +$0.20 floating = +$0.20 bersih. Dipanggil tiap tick di OnTick
+// sebelum RefreshData (tidak butuh data indikator).
+void ManageQuickProfit()
+{
+   if(!InpUseQuickProfit) return;
+   // v1.25: quick profit hanya di Scalping ($0.20) + Intraday Quick
+   // ($1.00). Intraday Normal: quick profit MATI walau input ON.
+   if(g_mode != "scalping" && g_mode != "intraday_quick") return;
+   double thresholdUSD = (g_mode == "scalping") ? InpQuickProfitUSD : InpQuickProfitUSDIntraday;
+   if(thresholdUSD <= 0) return;
+   ulong t;
+   if(!HasOwnPosition(t)) return;
+   double profitUSC = OpenPositionProfit();
+   double thresholdUSC = thresholdUSD * 100.0;
+   if(profitUSC < thresholdUSC) return;
+   g_quickClosed = true;
+   CloseOwnPosition(StringFormat("quick profit +%.2f USD", profitUSC / 100.0));
+   ulong t2;
+   if(HasOwnPosition(t2)) g_quickClosed = false;   // close gagal — jangan labeli quick nanti
+}
+
 // Detect a close: position was open, now gone
 void CheckClose()
 {
@@ -1867,7 +1909,20 @@ void CheckClose()
       // kecil (bukan TP, bukan loss besar) — label BE HIT, bukan SL HIT.
       bool beHit = (g_beMoved && !tpHit && MathAbs(pnl) <= 0.5 * MathMax(g_openRiskUSC, 1.0));
       g_statClosed++;                    // statistik sesi (nyata — deal yang benar-benar tutup)
-      if(g_flatClosed)
+      if(g_quickClosed)
+      {
+         // Quick profit (v1.22): tutup karena floating profit >= ambang —
+         // dihitung sebagai win (P/L positif), bukan TP.
+         g_statWins++;
+         g_state = STATE_TP;   // tampil sebagai hasil positif
+         g_resultTime = TimeCurrent();
+         g_lastEvent = StringFormat("CLOSED: QUICK PROFIT  P/L %.2f USC", pnl);
+         Print(g_lastEvent);
+         QueueTelegram(StringFormat("EnigmaSMC EA: QUICK PROFIT\nSymbol: %s\nP/L: %.2f USC\nDaily P/L: %.2f USC\nTrades today: %d",
+                                   _Symbol, pnl, g_dailyPnL, g_tradesToday));
+         g_quickClosed = false;
+      }
+      else if(g_flatClosed)
       {
          // Flat exit (v1.19): tutup karena jam, BUKAN TP/SL — jangan
          // hitung sebagai win dan jangan tampilkan TP/SL di dashboard.
@@ -2341,7 +2396,7 @@ int OnInit()
    }
    g_lastEvent = g_tradingEnabled ? "EA loaded — trading ENABLED (InpStartEnabled)"
                                   : "EA loaded — send /start in Telegram to enable trading";
-   Print("EnigmaSMC_EA v1.21 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
+   Print("EnigmaSMC_EA v1.25 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
          " (", ModeDesc(g_mode), "). Trading starts ",
          g_tradingEnabled ? "ENABLED." : "STOPPED; use Telegram /start.");
    if(TelegramEnabled())
@@ -2377,6 +2432,7 @@ void OnTick()
    CheckClose();
    ManagePosition();
    ManageFlatRule();   // v1.19 — tutup posisi di jam GMT (bila ON)
+   ManageQuickProfit();   // v1.22 — tutup cepat saat floating profit >= ambang (bila ON)
    if(!RefreshData()) { UpdateDashboard(); return; }
    ComputeScores();
    TrackSetup();   // re-validate setup on the latest closed bar
