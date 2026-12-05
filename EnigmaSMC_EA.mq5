@@ -1,6 +1,6 @@
 //+------------------------------------------------------------------+
 //|                                              EnigmaSMC_EA.mq5    |
-//|  EnigmaSMC EA v1.27 — SUPER (SMC + Supply & Demand + JPN225 ideas + audit fixes)  |
+//|  EnigmaSMC EA v1.28 — SUPER (SMC + Supply & Demand + JPN225 ideas + audit fixes)  |
 //|  Smart Money Concept + Supply & Demand + Volume Profile EA (MT5)  |
 //|  Cent account $10 (= 1,000 USC). Telegram controlled.             |
 //|                                                                    |
@@ -55,6 +55,18 @@
 //|  Website tidak bisa menjalankan MT5; EA harus sudah jalan di        |
 //|  VPS/PC member. Token Telegram + chat ID masih diisi sekali saat    |
 //|  attach (sampai endpoint config jadi — lihat README).               |
+//|  MULTI-INSTANCE (v1.28, Blocker 2): tiap instance polling dengan    |
+//|  ?instance=<simbol chart ini>. Perintah TIDAK dikonsumsi sekali     |
+//|  baca — server mencatat ack per simbol (deliveredTo) dan baru       |
+//|  menandai terkirim bila SEMUA instance yang pernah heartbeat sudah  |
+//|  mengambilnya; panel /ea menampilkan "Dikonfirmasi X/Y instance".   |
+//|  Perintah close kedaluwarsa 10 menit di server (pengaman EA: 70     |
+//|  menit, toleransi salah offset GMT 1 jam) supaya close basi tidak   |
+//|  menutup posisi baru yang dibuka setelahnya. Mode/start/stop        |
+//|  adalah state (idempotent) — pengiriman ulang tidak mengubah apa-   |
+//|  apa; close saat flat adalah no-op. HandleCommand /start & /stop    |
+//|  hanya bereaksi bila state BERUBAH (tanpa itu, pengiriman ulang     |
+//|  tiap 30 detik = spam Telegram + reset g_state sia-sia).            |
 //|  MODES (v1.12) — 1 mode per member, dipilih manual di website       |
 //|  (/ea) dan dikirim ke EA lewat perintah bridge {"action":"mode"}.    |
 //|  Mode HANYA mengganti parameter di bawah. Mode skor (Scalping,     |
@@ -179,7 +191,7 @@
 //|   tetap berlaku (tes v1.18 di periode yang sama).                   |
 //+------------------------------------------------------------------+
 #property copyright "EnigmaSMC_EA — paper/demo first, no profit promise"
-#property version   "1.27"
+#property version   "1.28"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -546,6 +558,13 @@ void HandleCommand(const string cmd)
 {
    if(cmd == "/start")
    {
+      // v1.28: perintah bridge kini dikirim ULANG ke tiap instance sampai
+      // semua ack — /start harus idempotent PENUH (bukan cuma set-state):
+      // bila trading SUDAH enabled, jangan reset state / jangan kirim
+      // Telegram lagi (spam tiap 30 detik + reset g_state sia-sia).
+      // g_state dihitung ulang tiap OnTick dari kondisi nyata, jadi
+      // no-op di sini tidak bisa membuat state nyangkut.
+      if(g_tradingEnabled) return;
       g_tradingEnabled = true;
       // v1.20 M1: /start TIDAK mereset g_dailyLimitHit — limit harian
       // tetap berlaku sampai rollover hari (sebelumnya /start setelah
@@ -564,6 +583,9 @@ void HandleCommand(const string cmd)
    }
    else if(cmd == "/stop")
    {
+      // v1.28: sama — bila SUDAH berhenti, pengiriman ulang = no-op
+      // (posisi terbuka tetap dikelola OnTick seperti biasa).
+      if(!g_tradingEnabled) return;
       g_tradingEnabled = false;
       g_state = STATE_STOPPED;
       g_lastEvent = "Telegram /stop — trading DISABLED (open positions kept)";
@@ -797,7 +819,7 @@ void SendHeartbeat()
          DoubleToString(lcLot, 2), DoubleToString(lcProfit, 2), (long)lcTime);
    }
    string json = StringFormat(
-      "{\"magic\":%I64u,\"version\":\"1.27\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
+      "{\"magic\":%I64u,\"version\":\"1.28\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
       "\"balance\":%s,\"equity\":%s,\"margin\":%s,\"freeMargin\":%s,\"marginLevel\":%s,\"floatingPnL\":%s,"
       "\"tradesToday\":%d,\"dailyPnL\":%s,\"lastClosedPnL\":%s,"
       "\"lastEvent\":\"%s\",\"reportedAt\":\"%s\",\"position\":%s,\"lastClosed\":%s}",
@@ -839,7 +861,10 @@ void PollBridgeCommand()
    char data[];
    char result[];
    string headers;
-   string url = InpBridgeUrl + "/api/ea/command";
+   // v1.28 Blocker 2: polling bawa identitas instance (simbol chart ini)
+   // supaya server mencatat ack PER INSTANCE, bukan menandai terkirim
+   // sekali baca. Simbol MT5 alfanumerik (mis. EURUSDc) — aman di query.
+   string url = InpBridgeUrl + "/api/ea/command?instance=" + _Symbol;
    int res = WebRequest("GET", url, BridgeHeaders(), 3000, data, result, headers);
    if(res != 200)
    {
@@ -848,6 +873,26 @@ void PollBridgeCommand()
    }
    string body = CharArrayToString(result);
    string action = JsonTextAfter(body, "\"action\":\"");
+   if(action == "close")
+   {
+      // v1.28: pengaman EA terhadap close basi — server sudah
+      // mengedaluwarsakan close setelah 10 menit (utama); jaring
+      // pengaman ini 70 menit supaya salah offset GMT 1 jam
+      // (GmtNow() bergantung InpServerGMTOffset) TIDAK PERNAH bisa
+      // membuat close segar ikut terbuang: offset salah 1 jam hanya
+      // menggeser umur terhitung 1 jam, masih di bawah 70 menit.
+      // createdAt = ms epoch (Date.now() server).
+      long createdMs = JsonLong(body, "\"createdAt\":");
+      if(createdMs > 0)
+      {
+         long ageSec = (long)GmtNow() - createdMs / 1000;
+         if(ageSec > 4200)
+         {
+            Print("Bridge command close basi diabaikan (umur ", ageSec, " dtk > 70 mnt) — server sudah mengedaluwarsakannya.");
+            return;
+         }
+      }
+   }
    if(action == "mode")
    {
       string mode = JsonTextAfter(body, "\"mode\":\"");
@@ -2849,7 +2894,7 @@ int OnInit()
    }
    g_lastEvent = g_tradingEnabled ? "EA loaded — trading ENABLED (InpStartEnabled)"
                                   : "EA loaded — send /start in Telegram to enable trading";
-   Print("EnigmaSMC_EA v1.27 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
+   Print("EnigmaSMC_EA v1.28 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
          " (", ModeDesc(g_mode), "). Trading starts ",
          g_tradingEnabled ? "ENABLED." : "STOPPED; use Telegram /start.");
    if(TelegramEnabled())

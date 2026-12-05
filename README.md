@@ -1,4 +1,4 @@
-# EnigmaSMC EA v1.27 — SUPER (SMC + Supply & Demand + JPN225 ideas + audit fixes)
+# EnigmaSMC EA v1.28 — SUPER (SMC + Supply & Demand + JPN225 ideas + audit fixes)
 
 Smart Money Concept + Supply & Demand + Volume Profile EA for a **$10 cent account** (balance ≈ 1,000 USC), controlled from Telegram, with an on-chart dashboard.
 
@@ -204,6 +204,28 @@ Audit pra-launch atas v1.26 (0 Critical, 1 launch-blocker H1, 1 High H2, 6 Mediu
 **TIDAK diubah di v1.27:** H2 (guard spread ≤20% SL — diputuskan backtest), M1–M3 (logika retest Santai — variabel backtest, satu demi satu setelah baseline), M5 (selain perubahan `InpMaxLot` di H1), bridge/antrean perintah/heartbeat/Telegram (itu v1.28), L3/L5/L6/L7/L10/L11 (ditunda), semua konstanta strategi, skor, dan lot math selain H1.
 
 **Backtest — baseline sekarang v1.27 (JANGAN compile/backtest v1.26 lagi):** compile v1.27 di MetaEditor (F7, 0 errors; laporkan bila warning 'unknown to string' dari v1.20 masih ada + nomor barisnya). Satu mode sekali: EURUSD lalu XAUUSD, **Jun–Des 2026**, model *Every tick based on real ticks*, deposit **1000 USC**, `InpStartEnabled = true` (backtest-only), JPN225 OFF. Catat per mode: profit factor, max drawdown, win rate, total trade — nilai mode pemenang dari PF + Max DD, bukan jumlah win. Lalu out-of-sample **Jan–Mei 2026**. Perbandingan quick profit yang menentukan: baseline v1.27 (quick ON) vs `InpUseQuickProfit = false` di periode/simbol yang sama.
+
+### v1.28 (Blocker 2 — antrean perintah multi-instance; NOL perubahan logika strategi)
+
+Audit pra-launch atas website menemukan Blocker 2: `GET /api/ea/command` menandai perintah `delivered` sejak **dibaca instance pertama** — dari 4 chart (USDJPY, EURUSD, BTCUSD, XAUUSD) hanya chart pertama yang ganti mode / start / stop / close, tiga lainnya tetap trading mode lama, sementara panel mengklaim perintah sudah dikonfirmasi. v1.28 memperbaiki ini **di kedua sisi (EA + website) sekaligus**:
+
+**Website:**
+- Member kini menyimpan `eaKnownInstances: string[]` (simbol yang pernah heartbeat, maks 8) dan tiap perintah menyimpan `deliveredTo: string[]` (simbol yang sudah mengambil perintah itu).
+- Heartbeat mencatat simbolnya ke `eaKnownInstances` (simbol baru yang bergabung membuat perintah yang sudah "terkirim" jadi tertunda lagi — instance baru itu belum mengambilnya).
+- `GET /api/ea/command?instance=<simbol>`: perintah **tidak** ditandai terkirim sekali baca — ack dicatat per simbol; perintah baru dianggap terkirim bila `deliveredTo` mencakup semua simbol di `eaKnownInstances` (atau ≥ 1 ack bila belum ada instance yang dikenal — member 1 instance terkirim setelah 1 ack). Perintah baru (POST) mengosongkan `deliveredTo` (ack baru). Token-regen tetap membersihkan antrean.
+- **Perintah close kedaluwarsa 10 menit** (server): close yang lebih tua dari itu tidak lagi dikembalikan dan dibersihkan — close basi tidak boleh menutup posisi **baru** yang dibuka setelah perintah dikirim. Mode/start/stop tidak kedaluwarsa (itu state, bukan peristiwa).
+- `GET /api/ea/status` kini mengembalikan `pendingCommand` (`{action, mode?, createdAt, deliveredTo, knownInstances, fullyDelivered}` atau `null`) — panel `/ea` menampilkan **"Dikonfirmasi X/Y instance"** saat perintah masih tertunda, bukan klaim konfirmasi penuh. Mode yang ditampilkan tetap mode pilihan member (`eaMode`), bukan mode runtime satu instance.
+- EA lama (sebelum v1.28, tanpa `?instance`) tetap menerima perintah tapi tidak pernah ack — close dibatasi kedaluwarsa 10 menit di atas; mode/start/stop idempotent sehingga pengiriman ulang tidak berbahaya.
+
+**EA:**
+- `PollBridgeCommand` polling dengan `?instance=<simbol chart ini>` (`_Symbol`, mis. `EURUSDc` — alfanumerik, aman di query). Token bridge dikirim persis seperti sebelumnya.
+- **Pengaman EA terhadap close basi (70 menit):** `createdAt` perintah close dibaca dari JSON; bila umurnya (jam GMT via `GmtNow()`) > 4200 detik, perintah diabaikan. Ambang 70 menit — bukan 10 — supaya salah offset GMT 1 jam (`InpServerGMTOffset`) **tidak pernah** membuat close segar ikut terbuang; kedaluwarsa 10 menit di server adalah penjaga utama.
+- **Idempotensi penuh (temuan saat membangun v1.28):** pengiriman ulang kini nyata (perintah kembali tiap polling sampai semua ack), jadi `HandleCommand` harus idempotent **termasuk efek sampingnya** — sebelumnya cuma set-state-nya yang idempotent. `/start` dan `/stop` kini hanya bereaksi bila state **berubah** (sudah enabled → no-op; sudah berhenti → no-op) — tanpa ini, pengiriman ulang tiap 30 detik = spam Telegram "STARTED/STOPPED" + reset `g_state` sia-sia. `/close` sudah no-op saat flat (`CloseOwnPosition` kembali bila tidak ada posisi) — dan pengiriman ulang justru berguna bila close pertama gagal (retry sampai berhasil). Mode sudah idempotent (`ApplyMode` kembali bila mode sama, tanpa Telegram).
+- Versi: `#property "1.28"`, heartbeat `"1.28"`, `Print "v1.28 loaded"`.
+
+**TIDAK diubah di v1.28:** H2 (guard spread ≤20% SL — diputuskan backtest), M1–M3 (logika retest Santai — variabel backtest), semua konstanta strategi, skor, lot math, ambang quick profit, Telegram/heartbeat selain pencatatan simbol di atas. **Follow-up yang diketahui (bukan scope v1.28):** tiap heartbeat menimpa single-record `eaStatus` member, jadi panel/Kantor AI masih bisa flap antar-simbol (simbol/status/saldo terakhir yang tampil = instance yang paling akhir melapor) — perlu desain terpisah (status per instance).
+
+**Backtest — baseline sekarang v1.28 (JANGAN compile/backtest v1.27 lagi):** compile v1.28 di MetaEditor (F7, 0 errors; laporkan bila warning 'unknown to string' dari v1.20 masih ada + nomor barisnya). Satu mode sekali: EURUSD lalu XAUUSD, **Jun–Des 2026**, model *Every tick based on real ticks*, deposit **1000 USC**, `InpStartEnabled = true` (backtest-only), JPN225 OFF. Backtest tidak memakai bridge (tidak ada jaringan di Strategy Tester) — perubahan v1.28 tidak mengubah hasil backtest vs v1.27; baseline diulang ke v1.28 supaya file yang dites = file yang akan live.
 
 ## Inputs
 
