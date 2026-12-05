@@ -1,6 +1,6 @@
 //+------------------------------------------------------------------+
 //|                                              EnigmaSMC_EA.mq5    |
-//|  EnigmaSMC EA v1.28 — SUPER (SMC + Supply & Demand + JPN225 ideas + audit fixes)  |
+//|  EnigmaSMC EA v1.29 — SUPER (Dow + CRT + news-lock + misi harian)  |
 //|  Smart Money Concept + Supply & Demand + Volume Profile EA (MT5)  |
 //|  Cent account $10 (= 1,000 USC). Telegram controlled.             |
 //|                                                                    |
@@ -44,8 +44,10 @@
 //|  1% tercapai di lot ~0,05 EURUSD; cek anggaran hanya memblokir     |
 //|  bila sisa jatah loss hari itu < risiko trade — itu memang          |
 //|  fungsinya, bukan bug.)                                            |
-//|  No news API is used. Telegram via WebRequest to api.telegram.org  |
-//|  (add it to MT5 Tools > Options > Expert Advisors > WebRequest).   |
+//|  News lock (v1.29): website mengunci entry 60 menit setiap alert     |
+//|  fundamental (POST /api/alerts) — EA membaca newsLockUntil dari      |
+//|  jawaban heartbeat. Telegram via WebRequest to api.telegram.org      |
+//|  (add it to MT5 Tools > Options > Expert Advisors > WebRequest).    |
 //|  BRIDGE WEBSITE <-> EA (v1.11): EA melaporkan status ke website     |
 //|  (POST /api/ea/heartbeat tiap InpHeartbeatSec) dan mengambil         |
 //|  perintah Start/Stop/Close dari website (GET /api/ea/command).      |
@@ -67,6 +69,30 @@
 //|  apa; close saat flat adalah no-op. HandleCommand /start & /stop    |
 //|  hanya bereaksi bila state BERUBAH (tanpa itu, pengiriman ulang     |
 //|  tiap 30 detik = spam Telegram + reset g_state sia-sia).            |
+//|  DOW + CRT + NEWS-LOCK + MISI (v1.29 — 3 strategi baru Gemini):      |
+//|   Dow formal: swing HH/HL/LH/LL di TF bias (fraktal + konfirmasi    |
+//|   close). Tren searah = syarat entry mode skor; RANGE_CHOP = ambang  |
+//|   skor +1 (7/8); tren berlawanan = veto. Santai Gate 1 = Dow + EMA  |
+//|   + ADX sepakat. CRT: candle acuan = range terbesar N bar terakhir  |
+//|   di TF entry; rejection valid searah bias = +1 skor (cap 8). CRT   |
+//|   tidak pernah membuka trade sendiri. News lock: alert fundamental  |
+//|   mengunci entry 60 menit (EA baca newsLockUntil dari heartbeat) —  |
+//|   posisi terbuka tetap dikelola normal (SL/TP/BE/quick). Misi       |
+//|   harian: target InpDailyProfitTargetUSC (default 1000 USC = $10) — |
+//|   tercapai = tidak ada entry baru hari itu ("MISI SELESAI").        |
+//|   Scale-in piramida: entry 2-3 (lot tetap InpScaleInLot) hanya bila  |
+//|   entry sebelumnya sudah +0.5R; total risiko setup dibatasi 3%       |
+//|   ekuitas (lebih sedikit entry bila tidak muat — bukan martingale).  |
+//|   Quick profit tetap PER POSISI (bukan total) supaya piramida bisa  |
+//|   tumbuh: entry 1 ditutup quick saat +$0.05, entry 2/3 tetap jalan. |
+//|   JUJUR (v1.29): target 1000 USC/hari = 100% modal/hari — BUKAN     |
+//|   janji. Di lot 0.05, TP maks per entry cuma ~2,5 USC (USDJPY       |
+//|   scalping) sampai ~45 USC (BTCUSD intraday); XAUUSD intraday       |
+//|   ~79 USC hanya teori — di lot 0.05 risiko SL-nya 52,50 USC         |
+//|   (5,25%) sehingga scale-in diblokir guard 3% (lihat README).       |
+//|   Misi adalah stop "mission complete" + bar progres jujur; angka     |
+//|   harian sebenarnya hanya dibuktikan backtest. Semua hasil           |
+//|   backtest pra-v1.29 TIDAK BERLAKU lagi — baseline diulang dari nol. |
 //|  MODES (v1.12) — 1 mode per member, dipilih manual di website       |
 //|  (/ea) dan dikirim ke EA lewat perintah bridge {"action":"mode"}.    |
 //|  Mode HANYA mengganti parameter di bawah. Mode skor (Scalping,     |
@@ -191,7 +217,7 @@
 //|   tetap berlaku (tes v1.18 di periode yang sama).                   |
 //+------------------------------------------------------------------+
 #property copyright "EnigmaSMC_EA — paper/demo first, no profit promise"
-#property version   "1.28"
+#property version   "1.29"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -265,6 +291,22 @@ input double InpATRMinRatio     = 0.6;         // Min ATR / rata-rata ATR (di ba
 input double InpATRMaxRatio     = 1.8;         // Max ATR / rata-rata ATR (di atas ini pasar meledak, skip)
 input int    InpATRSMAPeriod    = 50;          // Bar untuk rata-rata ATR
 input double InpMaxChaseATR     = 0.5;         // Max jarak entry dari close bar sinyal, dalam ATR (0 = no-chase mati)
+//--- inputs: Dow Theory formal (v1.29 — tren HH/HL/LH/LL di TF bias)
+//   Default ON. Matikan (false) = perilaku v1.28 persis (bias EMA saja).
+input bool   InpUseDowFilter   = true;       // Filter Dow ON/OFF (tren harus searah entry; RANGE = ambang +1)
+input int    InpDowLookback    = 5;          // Bar ke belakang untuk swing Dow (fraktal 2 bar tiap sisi)
+input int    InpDowConfirmBars = 2;          // Bar tertutup konfirmasi setelah swing (tambahan di atas 2 bar fraktal)
+//--- inputs: CRT — Candle Range Theory (v1.29 — candle acuan + rejection)
+//   Default ON. Matikan (false) = tanpa +1 skor CRT (perilaku v1.28).
+input bool   InpUseCrt         = true;       // CRT ON/OFF (rejection valid searah bias = +1 skor, cap 8)
+input int    InpCrtLookback    = 10;         // Bar ke belakang untuk candle acuan (range terbesar)
+//--- inputs: misi harian + scale-in piramida (v1.29)
+//   Target = stop "mission complete" (bukan janji profit). Scale-in
+//   HANYA bila entry sebelumnya sudah +0.5R (piramida, bukan martingale);
+//   total risiko setup dibatasi 3% ekuitas. Piramida muat maks 3 entry.
+input double InpDailyProfitTargetUSC = 1000.0;  // Target profit harian (USC) — tercapai = tidak ada entry baru hari itu (0 = misi mati)
+input int    InpScaleInEntries = 3;          // Maks entry per setup (1 = tanpa scale-in; maks 3)
+input double InpScaleInLot     = 0.05;       // Lot TETAP tiap entry scale-in (bukan hasil CalcLot)
 //--- inputs: dashboard (posisi panel di chart, kiri atas)
 input int    InpDashX           = 6;           // Posisi panel X (pixel dari kiri chart)
 input int    InpDashY           = 6;           // Posisi panel Y (pixel dari atas chart)
@@ -379,6 +421,38 @@ double   g_openRiskUSC = 0.0;          // risiko uang trade yang sedang terbuka,
 string   g_entryMode = "";             // v1.27 M6: mode SAAT entry — aturan exit (breakeven + quick profit) mengikuti mode INI, bukan mode live (ganti mode di tengah trade tidak mengubah exit trade itu)
 double   g_entryBeR = 1.0;             // v1.27 M6: breakeven R saat entry (g_beR berubah bila mode diganti)
 string   g_tgQueue[];                  // antrean pesan Telegram dari jalur OnTick (audit LOW: dikirim OnTimer)
+//--- v1.29 runtime: Dow formal + CRT + news lock + misi/scale-in
+//   Piramida muat maks 3 entry (slot 0 = entry 1, slot 1-2 = scale-in).
+//   Slot kosong = g_pyId == 0. Semua slot satu setup yang sama (satu
+//   arah, satu zona/sinyal); bila satu entry tutup, piramida berhenti
+//   (tidak ada scale-in lagi untuk setup itu).
+#define MAX_PYRAMID 3
+int      g_dowTrend = 0;             // Dow: +1 BULLISH, -1 BEARISH, 0 RANGE_CHOP (0 juga saat filter OFF)
+string   g_dowReason = "—";          // "HH/HL" / "LH/LL" / "campur" / "kurang data" / "OFF"
+int      g_crtState = 0;             // CRT: 0 INSIDE, 1 REJECT LOW (bullish), -1 REJECT HIGH (bearish), 2 SWEEP LOW, -2 SWEEP HIGH
+double   g_crtHi = 0, g_crtLo = 0;   // range candle acuan (mother)
+datetime g_crtBarTime = 0;           // bar tertutup terakhir saat candle acuan dihitung
+string   g_crtReason = "—";          // "INSIDE" / "REJECT LOW" / "REJECT HIGH" / "SWEEP LOW" / "SWEEP HIGH" / "OFF"
+long     g_newsLockUntilMs = 0;      // ms epoch dari jawaban heartbeat (0 = tidak ada lock)
+ulong    g_pyTicket[MAX_PYRAMID];    // ticket posisi tiap slot piramida
+ulong    g_pyId[MAX_PYRAMID];        // POSITION_IDENTIFIER tiap slot (0 = kosong)
+double   g_pyEntry[MAX_PYRAMID];     // harga entry tiap slot
+double   g_pySL[MAX_PYRAMID];        // SL tiap slot (awal; BE bisa menggeser SL live)
+double   g_pyTP[MAX_PYRAMID];        // TP tiap slot
+double   g_pyRisk[MAX_PYRAMID];      // risiko uang tiap slot, USC
+int      g_pyDir[MAX_PYRAMID];       // arah tiap slot (+1/-1)
+bool     g_pyBe[MAX_PYRAMID];        // SL sudah dipindah ke breakeven (per slot)
+string   g_pyMode[MAX_PYRAMID];      // mode saat entry tiap slot (aturan exit mengikuti ini)
+double   g_pyBeR[MAX_PYRAMID];       // breakeven R tiap slot
+int      g_pyCount = 0;              // slot terisi (posisi piramida yang masih live)
+int      g_scaleOpen = 0;            // entry yang sudah dibuka untuk setup ini (1..3)
+int      g_scaleDir = 0;             // arah setup yang sedang dipiramida (+1/-1)
+double   g_scaleRiskUSC = 0.0;       // total risiko setup yang sedang berjalan, USC
+double   g_scaleLastEntry = 0.0;     // harga entry TERAKHIR (untuk cek +0.5R)
+double   g_scaleLastSL = 0.0;        // SL entry TERAKHIR
+double   g_scaleZoneLo = 0.0;        // zona setup Santai saat entry 1 (untuk scale-in Santai)
+double   g_scaleZoneHi = 0.0;
+bool     g_missionDone = false;      // target harian tercapai — tidak ada entry baru (latch sampai rollover)
 
 //+------------------------------------------------------------------+
 //| Helpers                                                          |
@@ -819,7 +893,7 @@ void SendHeartbeat()
          DoubleToString(lcLot, 2), DoubleToString(lcProfit, 2), (long)lcTime);
    }
    string json = StringFormat(
-      "{\"magic\":%I64u,\"version\":\"1.28\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
+      "{\"magic\":%I64u,\"version\":\"1.29\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
       "\"balance\":%s,\"equity\":%s,\"margin\":%s,\"freeMargin\":%s,\"marginLevel\":%s,\"floatingPnL\":%s,"
       "\"tradesToday\":%d,\"dailyPnL\":%s,\"lastClosedPnL\":%s,"
       "\"lastEvent\":\"%s\",\"reportedAt\":\"%s\",\"position\":%s,\"lastClosed\":%s}",
@@ -852,7 +926,19 @@ void SendHeartbeat()
    string url = InpBridgeUrl + "/api/ea/heartbeat";
    int res = WebRequest("POST", url, BridgeHeaders(), 3000, data, result, headers);
    if(res != 200)
+   {
       Print("Bridge heartbeat gagal, HTTP ", res, " (", url, ")");
+      return;
+   }
+   // v1.29 news lock (Fundamental Guard): server membalas newsLockUntil
+   // (ms epoch, null = tidak ada lock). JsonLong mengembalikan -1 bila
+   // kunci tidak ada — bedakan "tidak ada lock" (null/-1) dari lock aktif.
+   string hbBody = CharArrayToString(result);
+   long lockMs = JsonLong(hbBody, "\"newsLockUntil\":");
+   if(lockMs > 0)
+      g_newsLockUntilMs = lockMs;
+   else if(StringFind(hbBody, "\"newsLockUntil\":null") >= 0)
+      g_newsLockUntilMs = 0;
 }
 
 void PollBridgeCommand()
@@ -1040,6 +1126,342 @@ bool VolumeConfirmed()
 }
 
 //+------------------------------------------------------------------+
+//| Dow Theory formal (v1.29) — swing HH/HL/LH/LL di TF bias (g_h1)  |
+//| Fraktal 2 bar tiap sisi (sama seperti LastSwingHigh/Low) +        |
+//| konfirmasi bar tertutup tambahan (InpDowConfirmBars). Dua swing    |
+//| high + dua swing low terakhir menentukan tren; pasangan tidak      |
+//| lengkap atau tidak searah = RANGE_CHOP. Semua dari bar TERTUTUP.  |
+//+------------------------------------------------------------------+
+// Swing high bias-TF: mengembalikan jumlah yang ditemukan (0..2),
+// out1 = yang terbaru, out2 = sebelumnya. `from` = indeks awal (swing
+// harus sudah dikonfirmasi InpDowConfirmBars bar tertutup setelahnya).
+int DowSwingHigh(double &out1, double &out2)
+{
+   out1 = 0; out2 = 0;
+   int found = 0;
+   int from = 2 + InpDowConfirmBars;
+   if(from < 3) from = 3;
+   for(int i = from; i < g_h1Count - 2 && i < 60; i++)
+   {
+      if(g_h1[i].high > g_h1[i-1].high && g_h1[i].high > g_h1[i+1].high &&
+         g_h1[i].high >= g_h1[i-2].high && g_h1[i].high >= g_h1[i+2].high)
+      {
+         if(found == 0) { out1 = g_h1[i].high; found = 1; }
+         else { out2 = g_h1[i].high; return 2; }
+      }
+   }
+   return found;
+}
+
+int DowSwingLow(double &out1, double &out2)
+{
+   out1 = 0; out2 = 0;
+   int found = 0;
+   int from = 2 + InpDowConfirmBars;
+   if(from < 3) from = 3;
+   for(int i = from; i < g_h1Count - 2 && i < 60; i++)
+   {
+      if(g_h1[i].low < g_h1[i-1].low && g_h1[i].low < g_h1[i+1].low &&
+         g_h1[i].low <= g_h1[i-2].low && g_h1[i].low <= g_h1[i+2].low)
+      {
+         if(found == 0) { out1 = g_h1[i].low; found = 1; }
+         else { out2 = g_h1[i].low; return 2; }
+      }
+   }
+   return found;
+}
+
+void ComputeDow()
+{
+   g_dowTrend = 0; g_dowReason = "kurang data";
+   if(!InpUseDowFilter) { g_dowReason = "OFF"; return; }
+   double h1 = 0, h2 = 0, l1 = 0, l2 = 0;
+   int nh = DowSwingHigh(h1, h2);
+   int nl = DowSwingLow(l1, l2);
+   if(nh < 2 || nl < 2) return;   // pasangan swing belum lengkap → RANGE
+   if(h1 > h2 && l1 > l2) { g_dowTrend = 1;  g_dowReason = "HH/HL"; return; }
+   if(h1 < h2 && l1 < l2) { g_dowTrend = -1; g_dowReason = "LH/LL"; return; }
+   g_dowReason = "campur";
+}
+
+string DowText()
+{
+   if(!InpUseDowFilter) return "OFF";
+   string t = (g_dowTrend == 1) ? "BULLISH" : (g_dowTrend == -1 ? "BEARISH" : "RANGE");
+   return t + " " + g_dowReason;
+}
+
+//+------------------------------------------------------------------+
+//| CRT — Candle Range Theory (v1.29)                                 |
+//| Candle acuan (mother) = range terbesar di N bar tertutup terakhir |
+//| TF entry. State dari bar TERTUTUP saja (no repaint): rejection    |
+//| segar (bar 1) didahulukan atas sweep lama (bar 2-4).              |
+//+------------------------------------------------------------------+
+void ComputeCrt()
+{
+   g_crtState = 0; g_crtReason = "INSIDE";
+   if(!InpUseCrt) { g_crtReason = "OFF"; return; }
+   int look = InpCrtLookback;
+   if(look < 3) look = 3;
+   if(look > g_m15Count - 1) look = g_m15Count - 1;
+   if(look < 3) return;
+   // Candle acuan dihitung ulang hanya saat bar tertutup baru muncul.
+   if(g_m15[1].time != g_crtBarTime)
+   {
+      double best = -1.0;
+      g_crtHi = 0; g_crtLo = 0;
+      for(int i = 1; i <= look; i++)
+      {
+         double r = g_m15[i].high - g_m15[i].low;
+         if(r > best) { best = r; g_crtHi = g_m15[i].high; g_crtLo = g_m15[i].low; }
+      }
+      g_crtBarTime = g_m15[1].time;
+   }
+   if(g_crtHi <= g_crtLo) return;
+   // Rejection segar: bar 1 menyapu batas lalu close kembali ke dalam.
+   bool rejHi = (g_m15[1].high > g_crtHi && g_m15[1].close < g_crtHi);
+   bool rejLo = (g_m15[1].low < g_crtLo && g_m15[1].close > g_crtLo);
+   if(rejHi) { g_crtState = -1; g_crtReason = "REJECT HIGH"; return; }
+   if(rejLo) { g_crtState = 1;  g_crtReason = "REJECT LOW";  return; }
+   // Sweep lama (bar 2-4): pernah menyapu + close kembali, tanpa rejection segar.
+   for(int i = 2; i <= 4 && i < g_m15Count; i++)
+   {
+      if(g_m15[i].high > g_crtHi && g_m15[i].close < g_crtHi) { g_crtState = -2; g_crtReason = "SWEEP HIGH"; return; }
+      if(g_m15[i].low < g_crtLo && g_m15[i].close > g_crtLo)  { g_crtState = 2;  g_crtReason = "SWEEP LOW";  return; }
+   }
+}
+
+string CrtText()
+{
+   return g_crtReason;
+}
+
+//+------------------------------------------------------------------+
+//| News lock (v1.29) — veto Fundamental Guard dari website           |
+//| Server menulis newsLockUntil (ms epoch) setiap alert fundamental; |
+//| EA membacanya dari jawaban heartbeat. Perbandingan memakai        |
+//| GmtNow() (UTC) vs ms epoch server (UTC) — konsisten. Lock hanya   |
+//| memblokir ENTRY BARU; posisi terbuka tetap dikelola normal.       |
+//+------------------------------------------------------------------+
+bool NewsLockActive()
+{
+   if(g_newsLockUntilMs <= 0) return false;
+   return ((long)GmtNow() * 1000 < g_newsLockUntilMs);
+}
+
+string NewsLockText()
+{
+   if(!NewsLockActive()) return "OFF";
+   long untilSec = g_newsLockUntilMs / 1000;
+   int hh = (int)((untilSec % 86400) / 3600);   // jam UTC (aritmetika epoch — tanpa zona waktu terminal)
+   int mm = (int)((untilSec % 3600) / 60);
+   return StringFormat("AKTIF s/d %02d:%02d GMT", hh, mm);
+}
+
+//+------------------------------------------------------------------+
+//| Misi harian (v1.29) — target profit + stop "mission complete"     |
+//| Total misi = P/L terealisasi hari ini + floating semua posisi     |
+//| piramida. Tercapai = latch g_missionDone sampai rollover hari.    |
+//+------------------------------------------------------------------+
+double OpenPositionsProfitTotal()
+{
+   double sum = 0.0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if(PositionGetString(POSITION_SYMBOL) == _Symbol &&
+         PositionGetInteger(POSITION_MAGIC) == (long)InpMagic)
+         sum += PositionGetDouble(POSITION_PROFIT);
+   }
+   return sum;
+}
+
+double MissionTotal()
+{
+   return g_dailyPnL + OpenPositionsProfitTotal();
+}
+
+bool MissionDoneToday()
+{
+   if(InpDailyProfitTargetUSC <= 0) return false;
+   if(g_missionDone) return true;
+   if(MissionTotal() >= InpDailyProfitTargetUSC)
+   {
+      g_missionDone = true;
+      g_lastEvent = StringFormat("MISI SELESAI: +%.0f / %.0f USC — tidak ada entry baru hari ini",
+                                 MissionTotal(), InpDailyProfitTargetUSC);
+      Print(g_lastEvent);
+      QueueTelegram(StringFormat("EnigmaSMC EA: MISI SELESAI\nSymbol: %s\nP/L hari ini: %.2f USC (target %.0f USC)\nEA tidak membuka entry baru hari ini.",
+                                 _Symbol, MissionTotal(), InpDailyProfitTargetUSC));
+      return true;
+   }
+   return false;
+}
+
+string MissionBarText()
+{
+   if(InpDailyProfitTargetUSC <= 0) return "OFF";
+   double total = MissionTotal();
+   double target = InpDailyProfitTargetUSC;
+   int filled = (int)MathFloor(MathMax(0.0, MathMin(1.0, total / target)) * 6.0 + 1e-9);
+   string bar = "";
+   for(int i = 0; i < 6; i++) bar += (i < filled ? "#" : "-");
+   string sgn = (total >= 0 ? "+" : "");
+   return StringFormat("%s%.0f/%.0f [%s]", sgn, total, target, bar);
+}
+
+//+------------------------------------------------------------------+
+//| Scale-in piramida (v1.29) — helper                                |
+//+------------------------------------------------------------------+
+int ScaleMaxEntries()
+{
+   int m = InpScaleInEntries;
+   if(m < 1) m = 1;
+   if(m > MAX_PYRAMID) m = MAX_PYRAMID;   // array piramida muat 3 entry
+   return m;
+}
+
+// Risiko uang (USC) untuk satu lot pada jarak SL tertentu — rumus yang
+// sama dengan CalcLot (tick value broker, bukan asumsi lot standar).
+double RiskUSC(double lot, double slDistPoints)
+{
+   double tickValue = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE_LOSS);
+   if(tickValue <= 0) tickValue = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
+   double tickSize = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
+   if(tickValue <= 0 || tickSize <= 0 || slDistPoints <= 0) return 0.0;
+   return lot * (slDistPoints * _Point / tickSize) * tickValue;
+}
+
+// Scale-in boleh HANYA bila: setup masih berjalan (semua entry masih
+// live), belum mencapai maks entry, dan entry TERAKHIR sudah +0.5R.
+// Piramida — bukan martingale: tidak ada penambahan saat posisi rugi.
+bool CanScaleInBasic()
+{
+   if(g_scaleOpen <= 0 || g_scaleOpen >= ScaleMaxEntries()) return false;
+   if(g_pyCount != g_scaleOpen) return false;   // ada entry setup yang sudah tutup
+   if(g_scaleDir == 0) return false;
+   double rDist = MathAbs(g_scaleLastEntry - g_scaleLastSL);
+   if(rDist <= 0) return false;
+   double cur = (g_scaleDir == 1) ? SymbolInfoDouble(_Symbol, SYMBOL_BID)
+                                  : SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+   double rNow = (g_scaleDir == 1) ? (cur - g_scaleLastEntry) / rDist
+                                   : (g_scaleLastEntry - cur) / rDist;
+   return (rNow >= 0.5);
+}
+
+// Scale-in Santai: bias masih searah + harga masih di dekat zona setup
+// entry 1 (zona yang disimpan, bukan zona setup baru yang mungkin sudah
+// discan SantaiScanSetup sesudah entry).
+bool SantaiScaleInOK()
+{
+   if(g_scaleDir == 0 || g_scaleDir != g_bias) return false;
+   double tol = 0.5 * g_atr;
+   double price = (g_scaleDir == 1) ? SymbolInfoDouble(_Symbol, SYMBOL_ASK)
+                                    : SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   if(g_scaleZoneHi <= g_scaleZoneLo) return false;
+   if(price < g_scaleZoneLo - tol || price > g_scaleZoneHi + tol) return false;
+   return true;
+}
+
+//+------------------------------------------------------------------+
+//| Slot piramida (v1.29) — pelacakan posisi per identifier           |
+//+------------------------------------------------------------------+
+bool LivePositionHasId(ulong posId)
+{
+   if(posId == 0) return false;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if(PositionGetString(POSITION_SYMBOL) == _Symbol &&
+         PositionGetInteger(POSITION_MAGIC) == (long)InpMagic &&
+         (ulong)PositionGetInteger(POSITION_IDENTIFIER) == posId)
+         return true;
+   }
+   return false;
+}
+
+bool SelectOwnPositionById(ulong posId)
+{
+   if(posId == 0) return false;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if(PositionGetString(POSITION_SYMBOL) == _Symbol &&
+         PositionGetInteger(POSITION_MAGIC) == (long)InpMagic &&
+         (ulong)PositionGetInteger(POSITION_IDENTIFIER) == posId)
+         return true;   // PositionGetTicket sudah memilih posisi ini
+   }
+   return false;
+}
+
+// Isi slot kosong pertama dengan posisi own yang baru dibuka (yang
+// identifier-nya belum ada di slot mana pun). Dipanggil langsung setelah
+// trade.Buy/Sell sukses — posisi sudah ada di terminal.
+void FillPyramidSlot(int dir, double entry, double sl, double tp, double riskUSC)
+{
+   for(int i = 0; i < MAX_PYRAMID; i++)
+   {
+      if(g_pyId[i] != 0) continue;
+      for(int p = PositionsTotal() - 1; p >= 0; p--)
+      {
+         ulong tk = PositionGetTicket(p);
+         if(tk == 0) continue;
+         if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+         if(PositionGetInteger(POSITION_MAGIC) != (long)InpMagic) continue;
+         ulong pid = (ulong)PositionGetInteger(POSITION_IDENTIFIER);
+         bool known = false;
+         for(int k = 0; k < MAX_PYRAMID; k++) if(g_pyId[k] == pid) { known = true; break; }
+         if(known) continue;
+         g_pyTicket[i] = tk; g_pyId[i] = pid;
+         g_pyEntry[i] = entry; g_pySL[i] = sl; g_pyTP[i] = tp; g_pyRisk[i] = riskUSC;
+         g_pyDir[i] = dir; g_pyBe[i] = false; g_pyMode[i] = g_mode; g_pyBeR[i] = g_beR;
+         g_pyCount++;
+         return;
+      }
+      return;   // tidak ada posisi baru ditemukan — jangan isi slot
+   }
+}
+
+// Mirror g_open* (dipakai dashboard/heartbeat/CheckClose lama) ke slot
+// live pertama; kosongkan bila tidak ada slot live.
+void SyncMirror()
+{
+   for(int i = 0; i < MAX_PYRAMID; i++)
+   {
+      if(g_pyId[i] == 0) continue;
+      if(!LivePositionHasId(g_pyId[i])) continue;
+      g_openTicket = g_pyTicket[i];
+      g_openEntry = g_pyEntry[i]; g_openSL = g_pySL[i]; g_openTP = g_pyTP[i]; g_openDir = g_pyDir[i];
+      g_openPosId = g_pyId[i];
+      g_openRiskUSC = g_pyRisk[i];
+      g_beMoved = g_pyBe[i];
+      g_entryMode = g_pyMode[i]; g_entryBeR = g_pyBeR[i];
+      return;
+   }
+   g_openTicket = 0; g_openDir = 0; g_openPosId = 0; g_beMoved = false;
+   g_openRiskUSC = 0.0; g_entryMode = ""; g_entryBeR = 1.0;
+}
+
+// Tutup SATU posisi berdasarkan ticket. Mengembalikan true bila close
+// berhasil (dipakai quick profit per posisi + CloseOwnPosition).
+bool ClosePositionByTicket(ulong ticket, const string reason)
+{
+   if(ticket == 0) return false;
+   trade.SetExpertMagicNumber(InpMagic);
+   if(trade.PositionClose(ticket))
+   {
+      g_lastEvent = "Position closed: " + reason;
+      QueueTelegram("EnigmaSMC EA: position closed\n" + reason + "\nSymbol: " + _Symbol);
+      return true;
+   }
+   Print("PositionClose failed: ", trade.ResultRetcodeDescription());
+   return false;
+}
+
+//+------------------------------------------------------------------+
 //| Confluence scoring (long and short, symmetric)                   |
 //| Components: bias, BOS, sweep, OB retest, FVG, volume, POC  |
 //+------------------------------------------------------------------+
@@ -1057,6 +1479,10 @@ void ComputeScores()
    double h1Close = LastClosedH1Close();
    if(ema > 0)
       g_bias = (h1Close > ema) ? 1 : -1;
+
+   // v1.29 Dow formal (TF bias): tren HH/HL/LH/LL — dipakai QualSetup
+   // (veto + ambang RANGE) dan Gate 1 Santai.
+   ComputeDow();
 
    int idxH = -1, idxL = -1;
    double swingH = LastSwingHigh(idxH);
@@ -1230,14 +1656,28 @@ void ComputeScores()
    if(sdLong)  g_scoreLong++;
    if(sdShort) g_scoreShort++;
 
-   g_scoreTextLong = StringFormat("Bias:%s BOS:%s Sweep:%s OB:%s FVG:%s Vol:%s POC:%s SD:%s",
+   // --- CRT (v1.29): rejection valid searah bias = +1 skor (cap ScoreMax).
+   // CRT tidak pernah membuka trade sendiri — hanya konfirmasi.
+   bool crtLong = false, crtShort = false;
+   if(InpUseCrt)
+   {
+      ComputeCrt();
+      if(g_crtState == 1 && g_bias == 1)  crtLong = true;    // REJECT LOW = bullish
+      if(g_crtState == -1 && g_bias == -1) crtShort = true;  // REJECT HIGH = bearish
+   }
+   if(crtLong)  g_scoreLong  = MathMin(g_scoreLong + 1, ScoreMax());
+   if(crtShort) g_scoreShort = MathMin(g_scoreShort + 1, ScoreMax());
+
+   g_scoreTextLong = StringFormat("Bias:%s BOS:%s Sweep:%s OB:%s FVG:%s Vol:%s POC:%s SD:%s CRT:%s",
       (g_bias == 1 ? "Y" : "-"), (bosLong ? "Y" : "-"), (sweepLong ? "Y" : "-"),
       (obLong ? "Y" : "-"), (fvgLong ? "Y" : "-"),
-      (volOk && g_bias == 1 ? "Y" : "-"), (pocLong ? "Y" : "-"), (sdLong ? "Y" : "-"));
-   g_scoreTextShort = StringFormat("Bias:%s BOS:%s Sweep:%s OB:%s FVG:%s Vol:%s POC:%s SD:%s",
+      (volOk && g_bias == 1 ? "Y" : "-"), (pocLong ? "Y" : "-"), (sdLong ? "Y" : "-"),
+      (crtLong ? "Y" : "-"));
+   g_scoreTextShort = StringFormat("Bias:%s BOS:%s Sweep:%s OB:%s FVG:%s Vol:%s POC:%s SD:%s CRT:%s",
       (g_bias == -1 ? "Y" : "-"), (bosShort ? "Y" : "-"), (sweepShort ? "Y" : "-"),
       (obShort ? "Y" : "-"), (fvgShort ? "Y" : "-"),
-      (volOk && g_bias == -1 ? "Y" : "-"), (pocShort ? "Y" : "-"), (sdShort ? "Y" : "-"));
+      (volOk && g_bias == -1 ? "Y" : "-"), (pocShort ? "Y" : "-"), (sdShort ? "Y" : "-"),
+      (crtShort ? "Y" : "-"));
 }
 
 //+------------------------------------------------------------------+
@@ -1496,8 +1936,11 @@ bool QualSetup(int &dir, int &score)
 {
    dir = 0; score = 0;
    int need = ScoreNeed();   // 6/8 bila S&D aktif (default), 5/7 bila S&D mati (= v1.12)
-   if(g_bias == 1 && g_scoreLong >= need)  { dir = 1;  score = g_scoreLong; }
-   if(g_bias == -1 && g_scoreShort >= need){ dir = -1; score = g_scoreShort; }
+   // v1.29 Dow: RANGE_CHOP (tren 0) = ambang lebih ketat (+1); tren
+   // berlawanan arah entry = veto (setup gugur).
+   if(InpUseDowFilter && g_dowTrend == 0) need = need + 1;
+   if(g_bias == 1 && g_scoreLong >= need && (!InpUseDowFilter || g_dowTrend != -1))  { dir = 1;  score = g_scoreLong; }
+   if(g_bias == -1 && g_scoreShort >= need && (!InpUseDowFilter || g_dowTrend != 1)){ dir = -1; score = g_scoreShort; }
    return (dir != 0);
 }
 
@@ -1646,25 +2089,44 @@ bool HasOwnPosition(ulong &ticket)
    return false;
 }
 
+int CountOwnPositions()
+{
+   int n = 0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if(PositionGetString(POSITION_SYMBOL) == _Symbol &&
+         PositionGetInteger(POSITION_MAGIC) == (long)InpMagic)
+         n++;
+   }
+   return n;
+}
+
+// v1.29: floating P/L TOTAL semua posisi own (piramida) — bukan hanya
+// posisi pertama. 0.0 bila tidak ada posisi (sama seperti v1.28).
 double OpenPositionProfit()
 {
-   ulong t;
-   if(!HasOwnPosition(t)) return 0.0;
-   return PositionGetDouble(POSITION_PROFIT);
+   return OpenPositionsProfitTotal();
 }
 
 void CloseOwnPosition(const string reason)
 {
    ulong t;
    if(!HasOwnPosition(t)) return;
-   trade.SetExpertMagicNumber(InpMagic);
-   if(trade.PositionClose(t))
+   // v1.29: tutup SEMUA posisi piramida (slot) + posisi own lain yang
+   // tidak terlacak di slot (jaring pengaman — mis. pulihan gagal).
+   for(int i = 0; i < MAX_PYRAMID; i++)
    {
-      g_lastEvent = "Position closed: " + reason;
-      QueueTelegram("EnigmaSMC EA: position closed\n" + reason + "\nSymbol: " + _Symbol);   // v1.20: antre (OnTick path)
+      if(g_pyId[i] == 0) continue;
+      if(LivePositionHasId(g_pyId[i])) ClosePositionByTicket(g_pyTicket[i], reason);
    }
-   else
-      Print("PositionClose failed: ", trade.ResultRetcodeDescription());
+   int guard = 0;
+   while(HasOwnPosition(t) && guard < 5)
+   {
+      if(!ClosePositionByTicket(t, reason)) break;
+      guard++;
+   }
 }
 
 // Profit of the most recent closed deal of this EA (for daily P/L + TP/SL detection)
@@ -1742,10 +2204,26 @@ bool LastClosedTrade(ulong &ticket, string &sym, int &dir, double &lot, double &
 void TryEntry()
 {
    if(!g_tradingEnabled || g_dailyLimitHit) return;
+   // v1.29 misi: target harian tercapai = tidak ada entry baru hari ini.
+   if(MissionDoneToday())
+   {
+      SetBlockReason("MISI SELESAI: target harian tercapai — tidak ada entry baru hari ini");
+      return;
+   }
+   // v1.29 news lock (Fundamental Guard): tidak ada entry baru selama lock.
+   if(NewsLockActive())
+   {
+      SetBlockReason("SKIP: news lock aktif — tidak ada entry baru sampai lock berakhir");
+      return;
+   }
    if(g_tradesToday >= g_maxTrades) return;   // maks trade/hari mode aktif (per instance)
    ulong t;
-   if(HasOwnPosition(t)) return;   // max 1 open position per symbol (checked first:
-                                   // no SKIP reason while a position is open)
+   bool hasPos = HasOwnPosition(t);
+   // v1.29 scale-in: posisi terbuka bukan lagi penghalang mutlak — bila
+   // piramida masih bisa tumbuh (entry terakhir sudah +0.5R), lanjut ke
+   // gerbang di bawah sebagai entry TAMBAHAN. Bila tidak, tetap 1 posisi.
+   bool scaling = hasPos && CanScaleInBasic();
+   if(hasPos && !scaling) return;
    // v1.20 audit #7: 1 entry per bar sinyal + cooldown 30 detik setelah
    // order gagal (sebelumnya: re-entry tiap tick di bar yang sama,
    // sampai 10x di Scalping setelah SL kena).
@@ -1773,6 +2251,9 @@ void TryEntry()
 
    int dir = 0, score = 0;
    if(!QualSetup(dir, score)) return;   // bias veto + score >= minimum
+   // v1.29 scale-in: arah setup harus SAMA dengan arah piramida yang
+   // sedang berjalan — jangan tambah posisi lawan arah.
+   if(scaling && dir != g_scaleDir) return;
 
    // Adaptive gates — a validated setup still does NOT enter when the
    // market regime is wrong. Each block says WHY on the dashboard.
@@ -1836,8 +2317,34 @@ void TryEntry()
    slDist = MathMin(slDist, g_slAtrCap * g_atr);
    if(slDist <= 0) return;
 
+   // v1.29 scale-in: lot TETAP InpScaleInLot (bukan CalcLot) + guard
+   // risiko TOTAL setup (<= 3% ekuitas). Entry 1 tetap CalcLot 1%.
    double actualRiskPct = 0.0;
-   double lot = CalcLot(slDist / point, actualRiskPct);
+   double lot = 0.0;
+   double entryRiskUSC = 0.0;
+   if(scaling)
+   {
+      double minLot = MathMax(SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN), InpMinLot);
+      double maxLot = MathMin(SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX), InpMaxLot);
+      lot = InpScaleInLot;
+      if(lot < minLot) lot = minLot;
+      if(lot > maxLot) lot = maxLot;
+      lot = NormalizeDouble(lot, 2);
+      entryRiskUSC = RiskUSC(lot, slDist / point);
+      double bal = AccountInfoDouble(ACCOUNT_BALANCE);
+      actualRiskPct = (bal > 0) ? entryRiskUSC / bal * 100.0 : 0.0;
+      double equity = AccountInfoDouble(ACCOUNT_EQUITY);
+      if(equity > 0 && g_scaleRiskUSC + entryRiskUSC > equity * 0.03)
+      {
+         SetBlockReason("SKIP: scale-in akan menembus batas risiko setup 3% ekuitas");
+         return;
+      }
+   }
+   else
+   {
+      lot = CalcLot(slDist / point, actualRiskPct);
+      entryRiskUSC = AccountInfoDouble(ACCOUNT_BALANCE) * actualRiskPct / 100.0;
+   }
    if(lot <= 0) return;
    if(actualRiskPct > InpMaxRiskPercent)
    {
@@ -1849,7 +2356,7 @@ void TryEntry()
    // melebihi sisa jatah loss hari ini (limit 3% dari ekuitas awal hari
    // + P/L yang sudah terealisasi). Tanpa ini satu SL 20% bisa lewat
    // sebelum limit "terdeteksi".
-   double lossAtLot = AccountInfoDouble(ACCOUNT_BALANCE) * actualRiskPct / 100.0;
+   double lossAtLot = entryRiskUSC;
    double budget = g_dayStartEquity * InpDailyLossPct / 100.0 + g_dailyPnL;
    if(lossAtLot > budget)
    {
@@ -1905,24 +2412,45 @@ void TryEntry()
       g_nextTry = TimeCurrent() + 30;   // v1.20 audit #7: jeda 30 detik sebelum coba lagi
       return;
    }
-   g_openTicket = trade.ResultOrder();
-   g_openEntry = entry; g_openSL = sl; g_openTP = tp; g_openDir = dir;
+   // v1.29: entry 1 mengisi slot 0 + memulai setup piramida; scale-in
+   // mengisi slot berikutnya TANPA menimpa mirror g_open* (milik entry 1).
    g_lastEntryBar = g_m15[1].time;   // v1.20 audit #7: 1 entry per bar sinyal
-   g_beMoved = false;
-   g_openRiskUSC = AccountInfoDouble(ACCOUNT_BALANCE) * actualRiskPct / 100.0;
-   g_entryMode = g_mode; g_entryBeR = g_beR;   // v1.27 M6: bekukan aturan exit trade ini
-   ulong pt;
-   if(HasOwnPosition(pt)) g_openPosId = (ulong)PositionGetInteger(POSITION_IDENTIFIER);
    g_tradesToday++;
    g_state = STATE_ENTRY;
    string dirTxt = (dir == 1) ? "BUY" : "SELL";
-   g_lastEvent = StringFormat("ENTRY %s %.2f lots @ %.5f  SL %.5f  TP %.5f  score %d/%d",
-                              dirTxt, lot, entry, sl, tp, score, ScoreMax());
-   Print(g_lastEvent);
-   QueueTelegram(StringFormat(   // v1.20: antre (OnTick path)
-      "EnigmaSMC EA: ENTRY %s %s\nLot: %.2f (real risk %.1f%%)\nEntry: %.5f\nSL: %.5f\nTP: %.5f (%.2fR)\nScore: %d/%d\n%s",
-      dirTxt, _Symbol, lot, actualRiskPct, entry, sl, tp, g_rrMult, score, ScoreMax(),
-      (dir == 1 ? g_scoreTextLong : g_scoreTextShort)));
+   if(scaling)
+   {
+      FillPyramidSlot(dir, entry, sl, tp, entryRiskUSC);
+      g_scaleLastEntry = entry; g_scaleLastSL = sl;
+      g_scaleRiskUSC += entryRiskUSC;
+      g_scaleOpen++;
+      g_lastEvent = StringFormat("SCALE-IN %d/%d %s %.2f lots @ %.5f  SL %.5f  TP %.5f",
+                                 g_scaleOpen, ScaleMaxEntries(), dirTxt, lot, entry, sl, tp);
+      Print(g_lastEvent);
+      QueueTelegram(StringFormat(
+         "EnigmaSMC EA: SCALE-IN %d/%d %s %s\nLot: %.2f (tetap)\nEntry: %.5f\nSL: %.5f\nTP: %.5f (%.2fR)\nSetup risk: %.2f USC",
+         g_scaleOpen, ScaleMaxEntries(), dirTxt, _Symbol, lot, entry, sl, tp, g_rrMult, g_scaleRiskUSC));
+   }
+   else
+   {
+      g_openTicket = trade.ResultOrder();
+      g_openEntry = entry; g_openSL = sl; g_openTP = tp; g_openDir = dir;
+      g_beMoved = false;
+      g_openRiskUSC = entryRiskUSC;
+      g_entryMode = g_mode; g_entryBeR = g_beR;   // v1.27 M6: bekukan aturan exit trade ini
+      ulong pt;
+      if(HasOwnPosition(pt)) g_openPosId = (ulong)PositionGetInteger(POSITION_IDENTIFIER);
+      FillPyramidSlot(dir, entry, sl, tp, entryRiskUSC);
+      g_scaleOpen = 1; g_scaleDir = dir; g_scaleRiskUSC = entryRiskUSC;
+      g_scaleLastEntry = entry; g_scaleLastSL = sl;
+      g_lastEvent = StringFormat("ENTRY %s %.2f lots @ %.5f  SL %.5f  TP %.5f  score %d/%d",
+                                 dirTxt, lot, entry, sl, tp, score, ScoreMax());
+      Print(g_lastEvent);
+      QueueTelegram(StringFormat(   // v1.20: antre (OnTick path)
+         "EnigmaSMC EA: ENTRY %s %s\nLot: %.2f (real risk %.1f%%)\nEntry: %.5f\nSL: %.5f\nTP: %.5f (%.2fR)\nScore: %d/%d\n%s",
+         dirTxt, _Symbol, lot, actualRiskPct, entry, sl, tp, g_rrMult, score, ScoreMax(),
+         (dir == 1 ? g_scoreTextLong : g_scoreTextShort)));
+   }
 }
 
 //+------------------------------------------------------------------+
@@ -1950,6 +2478,12 @@ void SantaiScanSetup()
 {
    if(g_sanDir != 0) return;
    if(g_bias == 0) return;
+   // v1.29 Dow: Gate 1 = Dow + EMA + ADX sepakat. Dow RANGE (0) atau
+   // berlawanan dengan bias EMA = tidak ada setup Santai. ADX = RegimeOK
+   // (sudah dipakai di TryEntrySantai saat entry — di sini dicek lebih
+   // awal supaya setup tidak disimpan saat ranging).
+   if(InpUseDowFilter && g_dowTrend != g_bias) return;
+   if(!RegimeOK()) return;
    int dir = g_bias;
    double zLo = 0, zHi = 0;
    string kind = "";
@@ -2079,9 +2613,25 @@ bool SantaiCheckRetest(int &dir)
 void TryEntrySantai()
 {
    if(!g_tradingEnabled || g_dailyLimitHit) return;
+   // v1.29 misi: target harian tercapai = tidak ada entry baru hari ini.
+   if(MissionDoneToday())
+   {
+      SetBlockReason("MISI SELESAI: target harian tercapai — tidak ada entry baru hari ini");
+      return;
+   }
+   // v1.29 news lock (Fundamental Guard): tidak ada entry baru selama lock.
+   if(NewsLockActive())
+   {
+      SetBlockReason("SKIP: news lock aktif — tidak ada entry baru sampai lock berakhir");
+      return;
+   }
    if(g_tradesToday >= g_maxTrades) return;   // maks trade/hari mode aktif (per instance)
    ulong t;
-   if(HasOwnPosition(t)) return;   // max 1 open position per symbol
+   bool hasPos = HasOwnPosition(t);
+   // v1.29 scale-in Santai: butuh +0.5R (CanScaleInBasic) + bias masih
+   // searah + harga masih di zona setup entry 1 (SantaiScaleInOK).
+   bool scaling = hasPos && CanScaleInBasic() && SantaiScaleInOK();
+   if(hasPos && !scaling) return;
    // v1.20 audit #7 (diterapkan ke bar M1): 1 entry per bar retest +
    // cooldown 30 detik setelah order gagal.
    if(TimeCurrent() < g_nextTry || g_lastEntryBar == g_m1ret[1].time) return;
@@ -2107,8 +2657,16 @@ void TryEntrySantai()
    // Gerbang 1 — bias M15 (dari ComputeScores).
    if(g_bias == 0) return;
    // Gerbang 2 + 3 — setup M5 tersimpan + retest M1 terkonfirmasi.
+   // v1.29: scale-in tidak butuh retest ulang — setup sudah dikonsumsi
+   // di entry 1; arah = arah piramida (sudah dipastikan == bias oleh
+   // SantaiScaleInOK).
    int dir = 0;
-   if(!SantaiCheckRetest(dir)) return;
+   if(scaling)
+      dir = g_scaleDir;
+   else
+   {
+      if(!SantaiCheckRetest(dir)) return;
+   }
    // Bias bisa berbalik sejak setup disimpan — setup lawan bias gugur.
    if(dir != g_bias)
    {
@@ -2161,8 +2719,34 @@ void TryEntrySantai()
    slDist = MathMin(slDist, g_slAtrCap * g_atr);
    if(slDist <= 0) return;
 
+   // v1.29 scale-in: lot TETAP InpScaleInLot (bukan CalcLot) + guard
+   // risiko TOTAL setup (<= 3% ekuitas). Entry 1 tetap CalcLot 1%.
    double actualRiskPct = 0.0;
-   double lot = CalcLot(slDist / point, actualRiskPct);
+   double lot = 0.0;
+   double entryRiskUSC = 0.0;
+   if(scaling)
+   {
+      double minLot = MathMax(SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN), InpMinLot);
+      double maxLot = MathMin(SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX), InpMaxLot);
+      lot = InpScaleInLot;
+      if(lot < minLot) lot = minLot;
+      if(lot > maxLot) lot = maxLot;
+      lot = NormalizeDouble(lot, 2);
+      entryRiskUSC = RiskUSC(lot, slDist / point);
+      double bal = AccountInfoDouble(ACCOUNT_BALANCE);
+      actualRiskPct = (bal > 0) ? entryRiskUSC / bal * 100.0 : 0.0;
+      double equity = AccountInfoDouble(ACCOUNT_EQUITY);
+      if(equity > 0 && g_scaleRiskUSC + entryRiskUSC > equity * 0.03)
+      {
+         SetBlockReason("SKIP: scale-in akan menembus batas risiko setup 3% ekuitas");
+         return;
+      }
+   }
+   else
+   {
+      lot = CalcLot(slDist / point, actualRiskPct);
+      entryRiskUSC = AccountInfoDouble(ACCOUNT_BALANCE) * actualRiskPct / 100.0;
+   }
    if(lot <= 0) return;
    if(actualRiskPct > InpMaxRiskPercent)
    {
@@ -2171,7 +2755,7 @@ void TryEntrySantai()
       return;
    }
    // v1.20 audit #2: anggaran loss harian.
-   double lossAtLot = AccountInfoDouble(ACCOUNT_BALANCE) * actualRiskPct / 100.0;
+   double lossAtLot = entryRiskUSC;
    double budget = g_dayStartEquity * InpDailyLossPct / 100.0 + g_dailyPnL;
    if(lossAtLot > budget)
    {
@@ -2226,25 +2810,47 @@ void TryEntrySantai()
       return;
    }
    string sanKind = g_sanKind;   // simpan dulu — setup dibersihkan di bawah
-   g_openTicket = trade.ResultOrder();
-   g_openEntry = entry; g_openSL = sl; g_openTP = tp; g_openDir = dir;
+   // v1.29: scale-in mengisi slot berikutnya; entry 1 mengisi slot 0 +
+   // memulai setup piramida + menangkap zona setup untuk scale-in.
    g_lastEntryBar = g_m1ret[1].time;   // v1.20 audit #7: 1 entry per bar retest M1
-   g_beMoved = false;
-   g_openRiskUSC = AccountInfoDouble(ACCOUNT_BALANCE) * actualRiskPct / 100.0;
-   g_entryMode = g_mode; g_entryBeR = g_beR;   // v1.27 M6: bekukan aturan exit trade ini
-   ulong pt;
-   if(HasOwnPosition(pt)) g_openPosId = (ulong)PositionGetInteger(POSITION_IDENTIFIER);
    g_tradesToday++;
    g_state = STATE_ENTRY;
-   g_sanDir = 0; g_sanKind = ""; g_sanBarTime = 0;   // setup sudah dipakai — scan setup baru
    string dirTxt = (dir == 1) ? "BUY" : "SELL";
-   g_lastEvent = StringFormat("ENTRY SANTAI %s %.2f lots @ %.5f  SL %.5f  TP %.5f  [%s retest]",
-                              dirTxt, lot, entry, sl, tp, sanKind);
-   Print(g_lastEvent);
-   QueueTelegram(StringFormat(   // v1.20: antre (OnTick path)
-      "EnigmaSMC EA: ENTRY SANTAI %s %s\nLot: %.2f (real risk %.1f%%)\nEntry: %.5f\nSL: %.5f\nTP: %.5f (%.2fR)\nSetup: %s retest M1",
-      dirTxt, _Symbol, lot, actualRiskPct, entry, sl, tp, g_rrMult,
-      sanKind));
+   if(scaling)
+   {
+      FillPyramidSlot(dir, entry, sl, tp, entryRiskUSC);
+      g_scaleLastEntry = entry; g_scaleLastSL = sl;
+      g_scaleRiskUSC += entryRiskUSC;
+      g_scaleOpen++;
+      g_lastEvent = StringFormat("SCALE-IN SANTAI %d/%d %s %.2f lots @ %.5f  SL %.5f  TP %.5f",
+                                 g_scaleOpen, ScaleMaxEntries(), dirTxt, lot, entry, sl, tp);
+      Print(g_lastEvent);
+      QueueTelegram(StringFormat(
+         "EnigmaSMC EA: SCALE-IN SANTAI %d/%d %s %s\nLot: %.2f (tetap)\nEntry: %.5f\nSL: %.5f\nTP: %.5f (%.2fR)\nSetup risk: %.2f USC",
+         g_scaleOpen, ScaleMaxEntries(), dirTxt, _Symbol, lot, entry, sl, tp, g_rrMult, g_scaleRiskUSC));
+   }
+   else
+   {
+      g_openTicket = trade.ResultOrder();
+      g_openEntry = entry; g_openSL = sl; g_openTP = tp; g_openDir = dir;
+      g_beMoved = false;
+      g_openRiskUSC = entryRiskUSC;
+      g_entryMode = g_mode; g_entryBeR = g_beR;   // v1.27 M6: bekukan aturan exit trade ini
+      ulong pt;
+      if(HasOwnPosition(pt)) g_openPosId = (ulong)PositionGetInteger(POSITION_IDENTIFIER);
+      FillPyramidSlot(dir, entry, sl, tp, entryRiskUSC);
+      g_scaleOpen = 1; g_scaleDir = dir; g_scaleRiskUSC = entryRiskUSC;
+      g_scaleLastEntry = entry; g_scaleLastSL = sl;
+      g_scaleZoneLo = g_sanZoneLo; g_scaleZoneHi = g_sanZoneHi;   // zona setup entry 1
+      g_sanDir = 0; g_sanKind = ""; g_sanBarTime = 0;   // setup sudah dipakai — scan setup baru
+      g_lastEvent = StringFormat("ENTRY SANTAI %s %.2f lots @ %.5f  SL %.5f  TP %.5f  [%s retest]",
+                                 dirTxt, lot, entry, sl, tp, sanKind);
+      Print(g_lastEvent);
+      QueueTelegram(StringFormat(   // v1.20: antre (OnTick path)
+         "EnigmaSMC EA: ENTRY SANTAI %s %s\nLot: %.2f (real risk %.1f%%)\nEntry: %.5f\nSL: %.5f\nTP: %.5f (%.2fR)\nSetup: %s retest M1",
+         dirTxt, _Symbol, lot, actualRiskPct, entry, sl, tp, g_rrMult,
+         sanKind));
+   }
 }
 
 //+------------------------------------------------------------------+
@@ -2252,48 +2858,57 @@ void TryEntrySantai()
 //+------------------------------------------------------------------+
 void ManagePosition()
 {
+   if(!InpUseBreakeven) return;
    ulong t;
    if(!HasOwnPosition(t)) return;
-   if(!InpUseBreakeven) return;
-   double entry = PositionGetDouble(POSITION_PRICE_OPEN);
-   double sl    = PositionGetDouble(POSITION_SL);
-   double tp    = PositionGetDouble(POSITION_TP);
-   long   type  = PositionGetInteger(POSITION_TYPE);
    double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
    double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
-   double riskDist = MathAbs(entry - sl);
-   if(riskDist <= 0) return;
    int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
-   double beR = (g_entryMode == "" ? g_beR : g_entryBeR);   // v1.27 M6: breakeven mengikuti mode SAAT ENTRY (kosong = posisi pulihan pre-v1.27 / tanpa entry tercatat → mode live)
-   double beTrigger = riskDist * beR;   // jarak harga dari entry untuk breakeven
-   if(type == POSITION_TYPE_BUY && bid >= entry + beTrigger)
+   // v1.29: breakeven per slot piramida (aturan mode + beR per slot —
+   // v1.27 M6: breakeven mengikuti mode SAAT ENTRY slot itu).
+   for(int i = 0; i < MAX_PYRAMID; i++)
    {
-      if(sl < entry)
+      if(g_pyId[i] == 0) continue;
+      if(!SelectOwnPositionById(g_pyId[i])) continue;
+      double entry = PositionGetDouble(POSITION_PRICE_OPEN);
+      double sl    = PositionGetDouble(POSITION_SL);
+      double tp    = PositionGetDouble(POSITION_TP);
+      long   type  = PositionGetInteger(POSITION_TYPE);
+      double riskDist = MathAbs(entry - sl);
+      if(riskDist <= 0) continue;
+      double beR = g_pyBeR[i];
+      double beTrigger = riskDist * beR;   // jarak harga dari entry untuk breakeven
+      if(type == POSITION_TYPE_BUY && bid >= entry + beTrigger)
       {
-         trade.SetExpertMagicNumber(InpMagic);
-         // v1.20 audit LOW: cek hasil modify — sebelumnya event mengaku
-         // breakeven walau modify gagal (lalu dicoba tiap tick).
-         if(trade.PositionModify(t, NormalizeDouble(entry, digits), tp))
+         if(sl < entry)
          {
-            g_beMoved = true;
-            g_lastEvent = StringFormat("Breakeven moved SL to entry (BUY +%.1fR)", beR);
+            trade.SetExpertMagicNumber(InpMagic);
+            // v1.20 audit LOW: cek hasil modify — sebelumnya event mengaku
+            // breakeven walau modify gagal (lalu dicoba tiap tick).
+            if(trade.PositionModify(g_pyTicket[i], NormalizeDouble(entry, digits), tp))
+            {
+               g_pyBe[i] = true;
+               if(i == 0) g_beMoved = true;
+               g_lastEvent = StringFormat("Breakeven moved SL to entry (BUY +%.1fR)", beR);
+            }
+            else
+               Print("Breakeven PositionModify FAILED: ", trade.ResultRetcodeDescription());
          }
-         else
-            Print("Breakeven PositionModify FAILED: ", trade.ResultRetcodeDescription());
       }
-   }
-   if(type == POSITION_TYPE_SELL && ask <= entry - beTrigger)
-   {
-      if(sl > entry || sl == 0)
+      if(type == POSITION_TYPE_SELL && ask <= entry - beTrigger)
       {
-         trade.SetExpertMagicNumber(InpMagic);
-         if(trade.PositionModify(t, NormalizeDouble(entry, digits), tp))
+         if(sl > entry || sl == 0)
          {
-            g_beMoved = true;
-            g_lastEvent = StringFormat("Breakeven moved SL to entry (SELL +%.1fR)", beR);
+            trade.SetExpertMagicNumber(InpMagic);
+            if(trade.PositionModify(g_pyTicket[i], NormalizeDouble(entry, digits), tp))
+            {
+               g_pyBe[i] = true;
+               if(i == 0) g_beMoved = true;
+               g_lastEvent = StringFormat("Breakeven moved SL to entry (SELL +%.1fR)", beR);
+            }
+            else
+               Print("Breakeven PositionModify FAILED: ", trade.ResultRetcodeDescription());
          }
-         else
-            Print("Breakeven PositionModify FAILED: ", trade.ResultRetcodeDescription());
       }
    }
 }
@@ -2332,54 +2947,114 @@ void ManageFlatRule()
 // sekarang, jangan tunggu TP. Ambang dalam USD, dikonversi ke USC
 // (akun cent: 1 USD = 100 USC). POSITION_PROFIT sudah bersih spread,
 // jadi +$0.05 floating = +$0.05 bersih. Dipanggil tiap tick di OnTick
-// sebelum RefreshData (tidak butuh data indikator).
+// SETELAH upaya entry (v1.29: supaya scale-in pada tick yang sama sempat
+// dibuka sebelum quick profit menutup entry 1).
+// v1.29: quick profit PER POSISI — tiap slot piramida ditutup sendiri
+// saat profitnya mencapai ambang mode entry-nya (sama seperti v1.28
+// untuk satu posisi). Slot yang tutup tidak menghentikan slot lain.
 void ManageQuickProfit()
 {
    if(!InpUseQuickProfit) return;
-   // v1.27: quick profit hanya di Scalping + Santai ($0.05) dan Intraday
-   // Quick ($0.10). Intraday Normal: quick profit MATI walau input ON.
-   // v1.27 M6: mode yang dipakai = mode SAAT ENTRY, bukan mode live —
-   // ganti mode di tengah trade tidak mengubah aturan exit trade itu.
-   // (g_entryMode kosong = tanpa entry tercatat → mode live.)
-   string qMode = (g_entryMode == "" ? g_mode : g_entryMode);
-   if(qMode != "scalping" && qMode != "santai" && qMode != "intraday_quick") return;
-   double thresholdUSD = (qMode == "intraday_quick") ? InpQuickProfitUSDIntraday : InpQuickProfitUSD;
-   if(thresholdUSD <= 0) return;
    ulong t;
    if(!HasOwnPosition(t)) return;
-   double profitUSC = OpenPositionProfit();
-   double thresholdUSC = thresholdUSD * 100.0;
-   if(profitUSC < thresholdUSC) return;
-   g_quickClosed = true;
-   CloseOwnPosition(StringFormat("quick profit +%.2f USD", profitUSC / 100.0));
-   ulong t2;
-   if(HasOwnPosition(t2)) g_quickClosed = false;   // close gagal — jangan labeli quick nanti
+   for(int i = 0; i < MAX_PYRAMID; i++)
+   {
+      if(g_pyId[i] == 0) continue;
+      if(!SelectOwnPositionById(g_pyId[i])) continue;
+      // v1.27 M6: mode yang dipakai = mode SAAT ENTRY slot ini, bukan
+      // mode live — ganti mode di tengah trade tidak mengubah aturan
+      // exit trade itu. (Mode kosong = tanpa entry tercatat → mode live.)
+      string qMode = (g_pyMode[i] == "" ? g_mode : g_pyMode[i]);
+      if(qMode != "scalping" && qMode != "santai" && qMode != "intraday_quick") continue;
+      double thresholdUSD = (qMode == "intraday_quick") ? InpQuickProfitUSDIntraday : InpQuickProfitUSD;
+      if(thresholdUSD <= 0) continue;
+      double profitUSC = PositionGetDouble(POSITION_PROFIT);
+      double thresholdUSC = thresholdUSD * 100.0;
+      if(profitUSC < thresholdUSC) continue;
+      if(ClosePositionByTicket(g_pyTicket[i],
+         StringFormat("quick profit +%.2f USD", profitUSC / 100.0)))
+         g_quickClosed = true;   // CheckClose melabeli penutupan ini "quick"
+   }
 }
 
-// Detect a close: position was open, now gone
+// v1.29: adopsi posisi own yang live tapi belum ada di slot mana pun
+// (mis. FillPyramidSlot kalah cepat dari terminal saat entry, atau
+// pulihan OnInit). Tanpa ini posisi bisa jalan tanpa BE/quick profit.
+// Adopsi HANYA untuk manajemen/exit — piramida tidak tumbuh dari
+// posisi adopsi (g_scaleOpen tidak diubah di sini).
+void AdoptUntrackedPositions()
+{
+   for(int p = PositionsTotal() - 1; p >= 0; p--)
+   {
+      ulong tk = PositionGetTicket(p);
+      if(tk == 0) continue;
+      if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+      if(PositionGetInteger(POSITION_MAGIC) != (long)InpMagic) continue;
+      ulong pid = (ulong)PositionGetInteger(POSITION_IDENTIFIER);
+      bool known = false;
+      for(int k = 0; k < MAX_PYRAMID; k++) if(g_pyId[k] == pid) { known = true; break; }
+      if(known) continue;
+      for(int i = 0; i < MAX_PYRAMID; i++)
+      {
+         if(g_pyId[i] != 0) continue;
+         double entry = PositionGetDouble(POSITION_PRICE_OPEN);
+         double sl = PositionGetDouble(POSITION_SL);
+         double tp = PositionGetDouble(POSITION_TP);
+         int dir = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? 1 : -1;
+         double lot = PositionGetDouble(POSITION_VOLUME);
+         double risk = RiskUSC(lot, MathAbs(entry - sl) / _Point);
+         g_pyTicket[i] = tk; g_pyId[i] = pid;
+         g_pyEntry[i] = entry; g_pySL[i] = sl; g_pyTP[i] = tp; g_pyRisk[i] = risk;
+         g_pyDir[i] = dir;
+         g_pyBe[i] = (dir == 1) ? (sl >= entry - _Point * 0.5) : (sl <= entry + _Point * 0.5);
+         g_pyMode[i] = g_mode; g_pyBeR[i] = g_beR;
+         g_pyCount++;
+         Print("Posisi untracked diadopsi ke slot ", i, ": ticket ", tk);
+         break;
+      }
+   }
+}
+
+// Detect a close: position was open, now gone (v1.29: per slot piramida)
 void CheckClose()
 {
    static bool wasOpen = false;
    ulong t;
    bool isOpen = HasOwnPosition(t);
-   if(wasOpen && !isOpen && g_openTicket != 0)
+   AdoptUntrackedPositions();   // v1.29: slot kosong tapi posisi live = adopsi dulu
+   // v1.29: tiap slot yang posisinya tidak lagi live = satu penutupan
+   // yang harus dicatat. Label quick/flat diambil sekali per tick
+   // (dua posisi yang tutup di tick yang sama berbagi label).
+   bool quickClosed = g_quickClosed;
+   bool flatClosed = g_flatClosed;
+   g_quickClosed = false;
+   g_flatClosed = false;
+   for(int i = 0; i < MAX_PYRAMID; i++)
    {
+      if(g_pyId[i] == 0) continue;
+      if(LivePositionHasId(g_pyId[i])) continue;
+      // Slot ini tutup (di tick ini atau sebelumnya tanpa tercatat).
+      ulong closedId = g_pyId[i];
+      int closedDir = g_pyDir[i];
+      double closedTP = g_pyTP[i];
+      double closedRisk = g_pyRisk[i];
+      bool closedBe = g_pyBe[i];
       // v1.20 audit #16: P/L dari SEMUA deal posisi itu (PROFIT +
       // COMMISSION + SWAP) via POSITION_IDENTIFIER — bukan hanya deal
       // OUT terakhir (yang bisa jadi deal trade sebelumnya / belum ada).
-      double pnl = PositionCloseProfit(g_openPosId);
+      double pnl = PositionCloseProfit(closedId);
       g_dailyPnL += pnl;
       bool tpHit = false;
-      if(g_openDir == 1) tpHit = (SymbolInfoDouble(_Symbol, SYMBOL_BID) >= g_openTP - _Point);
-      else               tpHit = (SymbolInfoDouble(_Symbol, SYMBOL_ASK) <= g_openTP + _Point);
+      if(closedDir == 1) tpHit = (SymbolInfoDouble(_Symbol, SYMBOL_BID) >= closedTP - _Point);
+      else               tpHit = (SymbolInfoDouble(_Symbol, SYMBOL_ASK) <= closedTP + _Point);
       // Deal profit is the reliable tie-breaker
       if(pnl > 0) tpHit = true;
       if(pnl < 0) tpHit = false;
       // v1.20 audit #16: breakeven exit — SL sudah di entry dan P/L
       // kecil (bukan TP, bukan loss besar) — label BE HIT, bukan SL HIT.
-      bool beHit = (g_beMoved && !tpHit && MathAbs(pnl) <= 0.5 * MathMax(g_openRiskUSC, 1.0));
+      bool beHit = (closedBe && !tpHit && MathAbs(pnl) <= 0.5 * MathMax(closedRisk, 1.0));
       g_statClosed++;                    // statistik sesi (nyata — deal yang benar-benar tutup)
-      if(g_quickClosed)
+      if(quickClosed)
       {
          // Quick profit (v1.22): tutup karena floating profit >= ambang —
          // dihitung sebagai win (P/L positif), bukan TP.
@@ -2390,9 +3065,8 @@ void CheckClose()
          Print(g_lastEvent);
          QueueTelegram(StringFormat("EnigmaSMC EA: QUICK PROFIT\nSymbol: %s\nP/L: %.2f USC\nDaily P/L: %.2f USC\nTrades today: %d",
                                    _Symbol, pnl, g_dailyPnL, g_tradesToday));
-         g_quickClosed = false;
       }
-      else if(g_flatClosed)
+      else if(flatClosed)
       {
          // Flat exit (v1.19): tutup karena jam, BUKAN TP/SL — jangan
          // hitung sebagai win dan jangan tampilkan TP/SL di dashboard.
@@ -2401,7 +3075,6 @@ void CheckClose()
          Print(g_lastEvent);
          QueueTelegram(StringFormat("EnigmaSMC EA: FLAT EXIT jam %02d:00 GMT\nSymbol: %s\nP/L: %.2f USC\nDaily P/L: %.2f USC\nTrades today: %d",
                                    InpFlatHourGMT, _Symbol, pnl, g_dailyPnL, g_tradesToday));
-         g_flatClosed = false;
       }
       else if(beHit)
       {
@@ -2422,12 +3095,16 @@ void CheckClose()
          QueueTelegram(StringFormat("EnigmaSMC EA: %s\nSymbol: %s\nP/L: %.2f USC\nDaily P/L: %.2f USC\nTrades today: %d",
                                    tpHit ? "TP HIT" : "SL HIT", _Symbol, pnl, g_dailyPnL, g_tradesToday));
       }
-      g_openTicket = 0;
-      g_openDir = 0;
-      g_openPosId = 0;
-      g_beMoved = false;
-      g_openRiskUSC = 0.0;
-      g_entryMode = ""; g_entryBeR = 1.0;   // v1.27 M6: tidak ada posisi terbuka — aturan exit berikutnya ikut mode live lagi
+      // Bersihkan slot + update mirror; bila piramida habis, reset setup.
+      g_pyId[i] = 0; g_pyTicket[i] = 0; g_pyBe[i] = false;
+      if(g_pyCount > 0) g_pyCount--;
+      SyncMirror();
+      if(g_pyCount == 0)
+      {
+         g_scaleOpen = 0; g_scaleDir = 0; g_scaleRiskUSC = 0.0;
+         g_scaleLastEntry = 0.0; g_scaleLastSL = 0.0;
+         g_scaleZoneLo = 0.0; g_scaleZoneHi = 0.0;
+      }
    }
    wasOpen = isOpen;
 }
@@ -2439,8 +3116,9 @@ void CheckClose()
 //| DPI, posisi pixel tidak). Font baris 8, strip/badge font 9 bold     |
 //| ("Arial Bold"), header 10 bold "E.C.T Engine V3"; jarak vertikal    |
 //| dilebarin (header Y=10, sub Y=42, badge Y=68, strip pertama Y=102,  |
-//| baris 30px, VAL_X=180, panel 380x758, event max 30 karakter/       |
-//| baris). Label semua pakai " :" ("Balance :", "Spread :" dst).       |
+//| baris 30px, VAL_X=180, panel 420x878, event max 30 karakter/       |
+//| baris). v1.29: 18 baris (Dow + CRT + News Lock + Misi), panel       |
+//| 420x878. Label semua pakai " :" ("Balance :", "Spread :" dst).       |
 //| Spread tampil live dalam pips ("Melebar %.1f pips", pip = 10 point  |
 //| di simbol 3/5 digit). Score tampil BUY/SELL. Dihitung dengan model  |
 //| scaling 200%: tinggi teks = font x 2,0, kapital/angka 12px/        |
@@ -2470,8 +3148,11 @@ void CheckClose()
 #define DASH_PIPE      "ENIGMA_DASH_PIPE"
 
 //--- geometri panel (offset dari InpDashX / InpDashY, kiri atas)
-#define DASH_W         380
-#define DASH_H         758
+// v1.29: panel 420x878, 18 baris — tambah Dow (STATUS) + CRT (STATUS)
+// + News Lock (TRADING) + Misi (TRADING). Panel lebih lebar 40px supaya
+// bar misi "+123/1000 [###---]" muat tanpa terpotong.
+#define DASH_W         420
+#define DASH_H         878
 #define DASH_LBL_X     14
 #define DASH_VAL_X     180
 #define DASH_ROW_H     30
@@ -2481,39 +3162,43 @@ void CheckClose()
 #define DASH_BADGE_W   170
 #define DASH_BADGE_H   24
 #define DASH_STRIP_X   10
-#define DASH_STRIP_W   360
+#define DASH_STRIP_W   400
 #define DASH_STRIP_H   22
 //--- posisi strip (offset Y) — STATUS / ACCOUNT / TRADING / STATS / EVENT
 #define DASH_S_STATUS  102
-#define DASH_S_ACCOUNT 222
-#define DASH_S_TRADING 404
-#define DASH_S_STATS   526
-#define DASH_S_EVENT   648
+#define DASH_S_ACCOUNT 282
+#define DASH_S_TRADING 464
+#define DASH_S_STATS   646
+#define DASH_S_EVENT   768
 //--- baris pertama tiap section (offset Y)
 #define DASH_RB_STATUS  130
-#define DASH_RB_ACCOUNT 250
-#define DASH_RB_TRADING 432
-#define DASH_RB_STATS   554
-#define DASH_EVT_Y1    676
-#define DASH_EVT_Y2    706
-#define DASH_PIPE_Y    734
+#define DASH_RB_ACCOUNT 310
+#define DASH_RB_TRADING 492
+#define DASH_RB_STATS   674
+#define DASH_EVT_Y1    796
+#define DASH_EVT_Y2    826
+#define DASH_PIPE_Y    854
 
-//--- baris grid (urutan tampil, global 0..13)
+//--- baris grid (urutan tampil, global 0..17)
 #define DASH_R_STATE    0
 #define DASH_R_BIAS     1
 #define DASH_R_SCORE    2
-#define DASH_R_BALANCE  3
-#define DASH_R_EQUITY   4
-#define DASH_R_MARGIN   5
-#define DASH_R_FLOAT    6
-#define DASH_R_DAILY    7
-#define DASH_R_POS      8
-#define DASH_R_TRADES   9
-#define DASH_R_SPREAD   10
-#define DASH_R_TOTAL    11
-#define DASH_R_WINS     12
-#define DASH_R_WINRATE  13
-#define DASH_ROWS       14
+#define DASH_R_DOW      3
+#define DASH_R_CRT      4
+#define DASH_R_BALANCE  5
+#define DASH_R_EQUITY   6
+#define DASH_R_MARGIN   7
+#define DASH_R_FLOAT    8
+#define DASH_R_DAILY    9
+#define DASH_R_POS      10
+#define DASH_R_TRADES   11
+#define DASH_R_SPREAD   12
+#define DASH_R_NEWSLOCK 13
+#define DASH_R_MISSION  14
+#define DASH_R_TOTAL    15
+#define DASH_R_WINS     16
+#define DASH_R_WINRATE  17
+#define DASH_ROWS       18
 
 //--- warna panel (TW-style: slate terang, strip biru, aksen hijau/merah)
 #define DASH_C_BG        C'30,41,59'    // slate-800 — jelas lebih terang dari chart hitam
@@ -2528,10 +3213,10 @@ void CheckClose()
 
 int DashRowY(const int row)
 {
-   if(row < 3)  return InpDashY + DASH_RB_STATUS  + row * DASH_ROW_H;        // STATUS
-   if(row < 8)  return InpDashY + DASH_RB_ACCOUNT + (row - 3) * DASH_ROW_H;  // ACCOUNT
-   if(row < 11) return InpDashY + DASH_RB_TRADING + (row - 8) * DASH_ROW_H;  // TRADING
-   return InpDashY + DASH_RB_STATS + (row - 11) * DASH_ROW_H;                // STATISTICS
+   if(row < 5)  return InpDashY + DASH_RB_STATUS  + row * DASH_ROW_H;        // STATUS
+   if(row < 10) return InpDashY + DASH_RB_ACCOUNT + (row - 5) * DASH_ROW_H;  // ACCOUNT
+   if(row < 15) return InpDashY + DASH_RB_TRADING + (row - 10) * DASH_ROW_H; // TRADING
+   return InpDashY + DASH_RB_STATS + (row - 15) * DASH_ROW_H;                // STATISTICS
 }
 
 int DashStripY(const int s)   // 0 STATUS, 1 ACCOUNT, 2 TRADING, 3 STATISTICS, 4 LAST EVENT
@@ -2641,9 +3326,9 @@ void CreateDashboard()
    DashStrip(3, "STATISTICS (SESSION)");
    DashStrip(4, "LAST EVENT");
 
-   string labels[DASH_ROWS] = {"State :", "Bias :", "Score :",
+   string labels[DASH_ROWS] = {"State :", "Bias :", "Score :", "Dow :", "CRT :",
                                "Balance :", "Equity :", "Free Margin :", "Floating P/L :", "Daily P/L :",
-                               "Position :", "Trades Today :", "Spread :",
+                               "Position :", "Trades Today :", "Spread :", "News Lock :", "Misi :",
                                "Total Trades :", "Wins :", "Win Rate :"};
    for(int r = 0; r < DASH_ROWS; r++)
    {
@@ -2674,14 +3359,14 @@ void UpdateDashboard()
    ulong t;
    if(HasOwnPosition(t))
       posTxt = StringFormat("%s @ %.5f", (g_openDir == 1 ? "BUY" : "SELL"), g_openEntry);
-   string evt = StringSubstr(g_lastEvent, 0, 60);   // 2 baris x 30 karakter — muat di panel 380px
+   string evt = StringSubstr(g_lastEvent, 0, 60);   // 2 baris x 30 karakter — muat di panel 420px
    string evt1 = StringSubstr(evt, 0, 30);
    string evt2 = StringSubstr(evt, 30, 30);
 
    string vals[DASH_ROWS];
    vals[DASH_R_STATE]   = StateText(g_state);
    vals[DASH_R_BIAS]    = biasTxt;
-   // Score: hanya sisi aktif (pendek — muat di panel 380px). BUY/SELL, bukan LONG/SHORT.
+   // Score: hanya sisi aktif (pendek — muat di panel 420px). BUY/SELL, bukan LONG/SHORT.
    // v1.26 Santai: TIDAK ada skor /8 — tampilkan tahap setup ("WAIT" / "SETUP OB" / dst).
    if(g_mode == "santai")
       vals[DASH_R_SCORE] = SantaiStage();
@@ -2691,6 +3376,8 @@ void UpdateDashboard()
       vals[DASH_R_SCORE] = StringFormat("SELL %d/%d", g_scoreShort, ScoreMax());
    else
       vals[DASH_R_SCORE] = "—";
+   vals[DASH_R_DOW]     = DowText();   // v1.29
+   vals[DASH_R_CRT]     = CrtText();   // v1.29
    vals[DASH_R_BALANCE] = StringFormat("%.0f USC", balance);   // tanpa suffix USD — pendek, muat di panel
    vals[DASH_R_EQUITY]  = StringFormat("%.0f USC", equity);
    vals[DASH_R_MARGIN]  = StringFormat("%.0f USC", freeMargin);
@@ -2699,6 +3386,8 @@ void UpdateDashboard()
    vals[DASH_R_POS]     = posTxt;
    vals[DASH_R_TRADES]  = StringFormat("%d/%d", g_tradesToday, g_maxTrades);
    vals[DASH_R_SPREAD]  = SpreadText();   // live, bukan hardcode (6 pts EURUSD 5 digit = 0.6 pips; BTC tampil dolar — v1.27 L2)
+   vals[DASH_R_NEWSLOCK] = NewsLockText();   // v1.29
+   vals[DASH_R_MISSION]  = MissionBarText(); // v1.29
    vals[DASH_R_TOTAL]   = IntegerToString(g_statClosed);
    vals[DASH_R_WINS]    = IntegerToString(g_statWins);
    vals[DASH_R_WINRATE] = (g_statClosed > 0)
@@ -2732,6 +3421,10 @@ void UpdateDashboard()
    ObjectSetInteger(0, DashRowName("VAL", DASH_R_STATE), OBJPROP_COLOR, StateColor(g_state));
    ObjectSetInteger(0, DashRowName("VAL", DASH_R_FLOAT), OBJPROP_COLOR, floating >= 0 ? DASH_C_GREEN : DASH_C_RED);
    ObjectSetInteger(0, DashRowName("VAL", DASH_R_DAILY), OBJPROP_COLOR, g_dailyPnL >= 0 ? DASH_C_GREEN : DASH_C_RED);
+   // v1.29: bar misi hijau saat target tercapai (MissionTotal() murni —
+   // JANGAN panggil MissionDoneToday() dari dashboard: latch + Telegram).
+   ObjectSetInteger(0, DashRowName("VAL", DASH_R_MISSION), OBJPROP_COLOR,
+      (InpDailyProfitTargetUSC > 0 && MissionTotal() >= InpDailyProfitTargetUSC) ? DASH_C_GREEN : clrWhite);
    if(g_statClosed > 0)
    {
       double wr = 100.0 * g_statWins / g_statClosed;
@@ -2774,19 +3467,20 @@ string DashboardText()
    if(g_mode == "santai")
    {
       string txt = StringFormat(
-         "EnigmaSMC EA — %s\nState : %s\nMode : %s (%s / %s)\nBias %s : %s\nSantai : %s\nBalance : %.0f USC (%.2f USD)  Equity : %.0f USC\nSpread : %s\nOpen P/L : %.2f USC  Trades today : %d  Daily P/L : %.2f USC\nLast : %s",
+         "EnigmaSMC EA — %s\nState : %s\nMode : %s (%s / %s)\nBias %s : %s\nSantai : %s\nDow : %s\nCRT : %s\nNews Lock : %s\nMisi : %s\nBalance : %.0f USC (%.2f USD)  Equity : %.0f USC\nSpread : %s\nOpen P/L : %.2f USC  Trades today : %d  Daily P/L : %.2f USC\nLast : %s",
          _Symbol, StateText(g_state), ModeLabel(g_mode), TfText(g_tfBias), TfText(g_tfEntry), TfText(g_tfBias), biasTxt,
-         SantaiStage(),
+         SantaiStage(), DowText(), CrtText(), NewsLockText(), MissionBarText(),
          balance, balance / 100.0, equity, SpreadText(),
          OpenPositionProfit(), g_tradesToday, g_dailyPnL,
          g_lastEvent);
       return txt;
    }
    string txt = StringFormat(
-      "EnigmaSMC EA — %s\nState : %s\nMode : %s (%s / %s)\nBias %s : %s\nBUY score : %d/%d  %s\nSELL score : %d/%d  %s\nBalance : %.0f USC (%.2f USD)  Equity : %.0f USC\nSpread : %s\nOpen P/L : %.2f USC  Trades today : %d  Daily P/L : %.2f USC\nLast : %s",
+      "EnigmaSMC EA — %s\nState : %s\nMode : %s (%s / %s)\nBias %s : %s\nBUY score : %d/%d  %s\nSELL score : %d/%d  %s\nDow : %s\nCRT : %s\nNews Lock : %s\nMisi : %s\nBalance : %.0f USC (%.2f USD)  Equity : %.0f USC\nSpread : %s\nOpen P/L : %.2f USC  Trades today : %d  Daily P/L : %.2f USC\nLast : %s",
       _Symbol, StateText(g_state), ModeLabel(g_mode), TfText(g_tfBias), TfText(g_tfEntry), TfText(g_tfBias), biasTxt,
       g_scoreLong, ScoreMax(), g_scoreTextLong,
       g_scoreShort, ScoreMax(), g_scoreTextShort,
+      DowText(), CrtText(), NewsLockText(), MissionBarText(),
       balance, balance / 100.0, equity, SpreadText(),
       OpenPositionProfit(), g_tradesToday, g_dailyPnL,
       g_lastEvent);
@@ -2806,6 +3500,7 @@ void DailyCheck()
       g_tradesToday = 0;
       g_dailyPnL = 0.0;
       g_dailyLimitHit = false;
+      g_missionDone = false;   // v1.29: misi baru tiap hari GMT
       g_dayStartEquity = AccountInfoDouble(ACCOUNT_EQUITY);
    }
    if(g_dayStartEquity > 0)
@@ -2877,24 +3572,61 @@ int OnInit()
    // v1.20 audit #16: pulihkan state posisi terbuka bila EA restart
    // saat posisi masih jalan — supaya penutupannya tetap tercatat di
    // g_dailyPnL (sebelumnya g_openTicket = 0 → close pasca-restart hilang).
+   // v1.29: pulihkan SEMUA posisi (piramida, maks 3) ke slot — bukan
+   // hanya satu. Risiko tiap slot dihitung ulang dari lot + jarak SL.
+   // Zona setup Santai TIDAK bisa dipulihkan (tidak tersimpan) — scale-in
+   // Santai mati sampai setup baru terbentuk setelah restart.
    ulong rt;
    if(HasOwnPosition(rt))
    {
-      g_openTicket = rt;
-      g_openDir = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? 1 : -1;
-      g_openEntry = PositionGetDouble(POSITION_PRICE_OPEN);
-      g_openSL = PositionGetDouble(POSITION_SL);
-      g_openTP = PositionGetDouble(POSITION_TP);
-      g_openPosId = (ulong)PositionGetInteger(POSITION_IDENTIFIER);
-      g_beMoved = (g_openDir == 1) ? (g_openSL >= g_openEntry - _Point * 0.5)
-                                   : (g_openSL <= g_openEntry + _Point * 0.5);
-      g_entryMode = g_mode; g_entryBeR = g_beR;   // v1.27 M6: mode saat entry TIDAK diketahui pasca-restart — exit mengikuti mode AKTIF (didokumentasikan, bukan ditebak)
-      g_state = STATE_ENTRY;
-      Print("Posisi terbuka dipulihkan setelah restart: ticket ", rt, " dir ", g_openDir);
+      for(int i = 0; i < MAX_PYRAMID; i++)
+      {
+         g_pyId[i] = 0; g_pyTicket[i] = 0; g_pyBe[i] = false;
+      }
+      g_pyCount = 0;
+      int recovered = 0;
+      for(int p = PositionsTotal() - 1; p >= 0 && recovered < MAX_PYRAMID; p--)
+      {
+         ulong tk = PositionGetTicket(p);
+         if(tk == 0) continue;
+         if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+         if(PositionGetInteger(POSITION_MAGIC) != (long)InpMagic) continue;
+         ulong pid = (ulong)PositionGetInteger(POSITION_IDENTIFIER);
+         double entry = PositionGetDouble(POSITION_PRICE_OPEN);
+         double sl = PositionGetDouble(POSITION_SL);
+         double tp = PositionGetDouble(POSITION_TP);
+         int dir = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? 1 : -1;
+         double lot = PositionGetDouble(POSITION_VOLUME);
+         g_pyTicket[recovered] = tk; g_pyId[recovered] = pid;
+         g_pyEntry[recovered] = entry; g_pySL[recovered] = sl; g_pyTP[recovered] = tp;
+         g_pyRisk[recovered] = RiskUSC(lot, MathAbs(entry - sl) / _Point);
+         g_pyDir[recovered] = dir;
+         g_pyBe[recovered] = (dir == 1) ? (sl >= entry - _Point * 0.5) : (sl <= entry + _Point * 0.5);
+         g_pyMode[recovered] = g_mode; g_pyBeR[recovered] = g_beR;   // v1.27 M6: mode saat entry TIDAK diketahui pasca-restart — exit mengikuti mode AKTIF (didokumentasikan, bukan ditebak)
+         g_pyCount++;
+         recovered++;
+      }
+      // Setup piramida dipulihkan dari slot (entry terakhir = slot
+      // terakhir yang dipulihkan — urutan terminal tidak dijamin
+      // kronologis, jadi ini perkiraan terbaik; piramida tetap aman
+      // karena scale-in butuh +0.5R dari entry terakhir itu).
+      if(g_pyCount > 0)
+      {
+         int last = g_pyCount - 1;
+         g_scaleOpen = g_pyCount;
+         g_scaleDir = g_pyDir[last];
+         g_scaleRiskUSC = 0.0;
+         for(int i = 0; i < g_pyCount; i++) g_scaleRiskUSC += g_pyRisk[i];
+         g_scaleLastEntry = g_pyEntry[last];
+         g_scaleLastSL = g_pySL[last];
+         SyncMirror();
+         g_state = STATE_ENTRY;
+         Print("Posisi terbuka dipulihkan setelah restart: ", g_pyCount, " posisi");
+      }
    }
    g_lastEvent = g_tradingEnabled ? "EA loaded — trading ENABLED (InpStartEnabled)"
                                   : "EA loaded — send /start in Telegram to enable trading";
-   Print("EnigmaSMC_EA v1.28 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
+   Print("EnigmaSMC_EA v1.29 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
          " (", ModeDesc(g_mode), "). Trading starts ",
          g_tradingEnabled ? "ENABLED." : "STOPPED; use Telegram /start.");
    if(TelegramEnabled())
@@ -2928,9 +3660,9 @@ void OnTick()
    // bila RefreshData() gagal (handle belum siap / data belum sinkron).
    DailyCheck();
    CheckClose();
+   SyncMirror();   // v1.29: mirror g_open* ke slot piramida pertama yang live
    ManagePosition();
    ManageFlatRule();   // v1.19 — tutup posisi di jam GMT (bila ON)
-   ManageQuickProfit();   // v1.22 — tutup cepat saat floating profit >= ambang (bila ON)
    if(!RefreshData()) { UpdateDashboard(); return; }
    ComputeScores();
    if(g_mode == "santai")
@@ -2987,6 +3719,10 @@ void OnTick()
       else
          TryEntry();
    }
+   // v1.29: quick profit SETELAH upaya entry — supaya scale-in pada tick
+   // yang sama sempat dibuka sebelum quick profit menutup entry 1
+   // (quick profit $0.05 ≈ +0.5R di risiko 1% = pemicu scale-in).
+   ManageQuickProfit();   // v1.22 — tutup cepat saat floating profit >= ambang (bila ON)
    UpdateDashboard();
 }
 

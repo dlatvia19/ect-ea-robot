@@ -227,6 +227,43 @@ Audit pra-launch atas website menemukan Blocker 2: `GET /api/ea/command` menanda
 
 **Backtest — baseline sekarang v1.28 (JANGAN compile/backtest v1.27 lagi):** compile v1.28 di MetaEditor (F7, 0 errors; laporkan bila warning 'unknown to string' dari v1.20 masih ada + nomor barisnya). Satu mode sekali: EURUSD lalu XAUUSD, **Jun–Des 2026**, model *Every tick based on real ticks*, deposit **1000 USC**, `InpStartEnabled = true` (backtest-only), JPN225 OFF. Backtest tidak memakai bridge (tidak ada jaringan di Strategy Tester) — perubahan v1.28 tidak mengubah hasil backtest vs v1.27; baseline diulang ke v1.28 supaya file yang dites = file yang akan live.
 
+### v1.29 (Dow formal + CRT + news-lock veto + misi harian + scale-in piramida)
+
+Tiga strategi baru dari paket multi-agent Gemini + sistem misi harian. Semua fitur baru di belakang input default-ON — matikan satu per satu untuk isolasi di backtest (`InpUseDowFilter=false` / `InpUseCrt=false` / `InpDailyProfitTargetUSC=0` / `InpScaleInEntries=1` = perilaku v1.28 persis).
+
+**Dow formal** — `ComputeDow()` di TF bias (H1): dua swing high + dua swing low terakhir (fraktal 2 bar tiap sisi + `InpDowConfirmBars` bar tertutup konfirmasi). HH+HL = BULLISH, LH+LL = BEARISH, pasangan tidak lengkap atau tidak searah = RANGE_CHOP. Integrasi: mode skor butuh tren Dow searah entry (tren berlawanan = veto); saat RANGE, ambang skor naik +1 (7/8 dengan S&D, 6/7 tanpa S&D). Santai Gate 1 = Dow + EMA + ADX harus sepakat. Dashboard baris "Dow: BULLISH HH/HL / BEARISH LH/LL / RANGE kurang data / RANGE campur / OFF".
+
+**CRT (Candle Range Theory)** — `ComputeCrt()` di TF entry: candle acuan (mother) = range terbesar di `InpCrtLookback` bar tertutup terakhir. Bar 1 menyapu batas lalu close kembali ke dalam = REJECT (bullish di low, bearish di high); bar 2–4 dengan pola sama = SWEEP; selebihnya INSIDE. Rejection valid searah bias = **+1 skor** (cap 8/7). CRT tidak pernah membuka trade sendiri — hanya konfirmasi. Dashboard baris "CRT: REJECT LOW / REJECT HIGH / SWEEP LOW / SWEEP HIGH / INSIDE / OFF".
+
+**News-lock veto (Fundamental Guard)** — website menyimpan `newsLockUntil` global (ms epoch) dan mengesetnya ke waktu alert + 60 menit setiap kali alert fundamental disimpan (`POST /api/alerts`, source='fundamental'). EA membaca nilai itu dari jawaban heartbeat (`POST /api/ea/heartbeat` kini membalas `newsLockUntil`). Selama lock aktif, **tidak ada entry baru** (posisi terbuka tetap dikelola normal: SL/TP/BE/quick profit). `GET /api/ea/status` mengembalikan `newsLock: {active, until}`; panel `/ea` menampilkan "News Lock AKTIF s/d HH:MM WIB" saat aktif. Dashboard EA baris "News Lock: OFF / AKTIF s/d HH:MM GMT".
+
+**Misi harian** — target `InpDailyProfitTargetUSC` (default 1000 USC = $10). Total misi = P/L terealisasi hari ini + floating semua posisi. Tercapai = latch "MISI SELESAI": tidak ada entry baru sampai rollover hari GMT (posisi terbuka tetap dikelola). Panel `/ea` menampilkan bar progres misi (P/L hari ini vs 1000 USC). Dashboard EA baris "Misi: +123/1000 [###---]" (bar 6 segmen, hijau saat tercapai).
+
+**Scale-in piramida** — entry 2–3 satu setup, lot **tetap** `InpScaleInLot` (default 0.05), **hanya** bila entry sebelumnya sudah **+0.5R** (piramida, bukan martingale — tidak ada penambahan saat posisi rugi). Total risiko setup dibatasi **3% ekuitas** (lebih sedikit entry bila tidak muat). Quick profit tetap **per posisi** ($0.05/$0.10 tiap entry) dan `ManageQuickProfit()` dipindah ke **setelah** upaya entry di `OnTick` — supaya scale-in pada tick yang sama sempat dibuka sebelum quick profit menutup entry 1. Posisi dilacak per slot (maks 3, by POSITION_IDENTIFIER) dengan breakeven + quick profit + akuntansi tutup per slot; `CloseOwnPosition` menutup semua slot. Bila satu entry tutup, piramida berhenti (tidak ada scale-in lagi untuk setup itu). Santai scale-in butuh bias masih searah + harga masih di zona setup entry 1 (±0.5 ATR). Catatan: audit #7 (1 entry per bar sinyal) masih berlaku — scale-in mode skor butuh bar M15 tertutup baru setelah entry 1; Santai butuh bar M1 baru.
+
+**Dashboard baru: 18 baris, panel 420×878** (dulu 14 baris, 380×758). Baris baru: Dow + CRT (STATUS), News Lock + Misi (TRADING). `/status` Telegram menampilkan keempat baris baru di kedua format (Santai + mode skor).
+
+**MATEMATIKA JUJUR — baca sebelum berharap (dihitung dari tick value broker + TP berbasis ATR, lot 0.05 tetap, modal 1000 USC):**
+
+| Simbol | 1 pip/gerak @ 0.05 lot | Scalping TP maks (1.0×ATR) | Intraday TP maks (2.25×ATR) | 50 USC butuh |
+|---|---|---|---|---|
+| EURUSD | 0.5 USC/pip | ~4.0 USC (TP 8 pip) | ~13.5 USC (TP 27 pip) | **100 pip** |
+| USDJPY | ~0.31 USC/pip | ~2.5 USC (TP 8 pip) | ~8.4 USC (TP 27 pip) | **~161 pip** |
+| XAUUSD | 5 USC per $1 | ~17.5 USC (TP $3.50) | ~78.8 USC (TP $15.75) — TEORI SAJA, lihat bawah | **$10.00** |
+| BTCUSD | 0.05 USC per $100 | ~10.0 USC (TP $200) | ~45.0 USC (TP $900) | **$1.000** |
+
+Asumsi ATR (tipikal, berubah dengan volatilitas): EURUSD/USDJPY M5 ≈ 8 pip, M15 ≈ 12 pip; XAUUSD M5 ≈ $3.50, M15 ≈ $7.00; BTCUSD M5 ≈ $200, M15 ≈ $400. Risiko SL di lot 0.05: Scalping EURUSD 2.8 USC / USDJPY 1.7 / XAU 12.25 / BTC 7.0; Intraday EURUSD 9.0 / USDJPY 5.6 / XAU **52.5 (5.25% — di atas guard 3%)** / BTC **30.0 (tepat 3.0%)**.
+
+**Yang artinya "quick TP 50–200 USC" itu TIDAK cepat:** 50 USC butuh 100 pip EURUSD / 161 pip USDJPY / $10 emas / $1.000 BTC — itu pergerakan berjam-jam sampai berhari-hari, bukan TP cepat. 200 USC butuh 400 pip / ~645 pip / $40 / $4.000. **Tutup cepat yang nyata tetap quick profit $0.05/$0.10 per entry** — bukan TP 50 USC.
+
+**Scale-in di modal $10 — batas nyata guard 3% (30 USC):** entry 1 via CalcLot menarget risiko 1% (10 USC). Scale-in 0.05 lot menambah risiko: EURUSD scalping +2.8 (total 12.8 → 15.6, 3 entry muat), USDJPY scalping +1.7 (muat 3), XAU scalping +12.25 (entry ke-2 muat, ke-3 tidak: 34.5 > 30), BTC scalping +7.0 (muat 3), EURUSD intraday +9.0 (muat 3: 19 → 28), USDJPY intraday +5.6 (muat 3), **XAU intraday +52.5 (TIDAK PERNAH muat: 10.5+52.5=63 > 30)**, **BTC intraday +30.0 (TIDAK PERNAH muat: 10+30=40 > 30)**. Jadi "3× lot 0.05" hanya penuh di scalping + intraday EURUSD/USDJPY; intraday XAU/BTC tidak pernah scale-in di $10 — guard bekerja sesuai desain (lebih sedikit entry, bukan martingale), tapi ekspektasi harus disesuaikan.
+
+**Misi 1000 USC/hari — batas langit-langit (ceiling):** quick profit saja maksimal 200 USC/hari (scalping: 40 entry × 5 USC) atau 120 USC/hari (intraday quick: 12 × 10 USC). Bahkan dengan win rate **100%** dan semua trade kena TP penuh: entry 1 via CalcLot 1% memberi TP 14.3 USC (scalping, RR 1.43) / 15 USC (intraday, RR 1.5) per trade → langit-langit ≈ 572 USC/hari (semua scalping, 40 trade) atau ≈ 224 USC/hari (semua intraday + scale-in yang muat). **1000 USC/hari tidak tercapai di modal $10 dengan parameter ini, bahkan di skenario fantasi.** Misi adalah stop "mission complete" + bar progres jujur — bukan janji. Backtest yang akan menunjukkan angka harian sebenarnya (kemungkinan jauh di bawah 1000).
+
+**TIDAK diubah di v1.29:** H2 (guard spread ≤20% SL — diputuskan backtest), M1–M3 (logika retest Santai — variabel backtest), semua konstanta strategi, bobot skor (selain +1 CRT), lot math selain guard scale-in, ambang quick profit, bridge/antrean perintah/multi-instance, Telegram/heartbeat selain pembacaan `newsLockUntil` di atas.
+
+**Backtest — baseline sekarang v1.29 (SEMUA hasil pra-v1.29 TIDAK BERLAKU — JANGAN compile/backtest v1.28 atau lebih lama):** compile v1.29 di MetaEditor (F7, 0 errors; laporkan bila warning 'unknown to string' dari v1.20 masih ada + nomor barisnya). Satu mode sekali: EURUSD lalu XAUUSD, **Jun–Des 2026**, model *Every tick based on real ticks*, deposit **1000 USC**, `InpStartEnabled = true` (backtest-only), JPN225 OFF. Catat per mode: profit factor, max drawdown, win rate, total trade — nilai mode pemenang dari PF + Max DD, bukan jumlah win. Lalu out-of-sample **Jan–Mei 2026**. Setelah baseline: satu variabel sekali — Dow ON/OFF, CRT ON/OFF, news-lock ON/OFF (tidak bisa diuji di tester tanpa bridge — uji live/paper), scale-in ON/OFF (`InpScaleInEntries=1` vs 3), H2 spread guard, Santai M1/M2/M3, quiet-volume, flat-exit, ambang skor 5 vs 6.
+
 ## Inputs
 
 | Input | Default | Meaning |
@@ -273,6 +310,14 @@ Audit pra-launch atas website menemukan Blocker 2: `GET /api/ea/command` menanda
 | InpATRMaxRatio | 1.8 | Max ATR / rata-rata ATR — skip kalau pasar meledak |
 | InpATRSMAPeriod | 50 | Bar untuk rata-rata ATR |
 | InpMaxChaseATR | 0.5 | Max jarak entry dari close bar sinyal, dalam ATR (0 = no-chase mati) |
+| InpUseDowFilter | true | Filter Dow ON/OFF (v1.29) — tren harus searah entry; RANGE = ambang skor +1 |
+| InpDowLookback | 5 | Bar ke belakang untuk swing Dow (fraktal 2 bar tiap sisi) |
+| InpDowConfirmBars | 2 | Bar tertutup konfirmasi setelah swing Dow |
+| InpUseCrt | true | CRT ON/OFF (v1.29) — rejection valid searah bias = +1 skor (cap 8/7) |
+| InpCrtLookback | 10 | Bar ke belakang untuk candle acuan CRT (range terbesar) |
+| InpDailyProfitTargetUSC | 1000.0 | Target profit harian misi (USC, v1.29) — tercapai = tidak ada entry baru hari itu (0 = misi mati) |
+| InpScaleInEntries | 3 | Maks entry per setup (v1.29; 1 = tanpa scale-in; maks 3) |
+| InpScaleInLot | 0.05 | Lot TETAP tiap entry scale-in (v1.29; bukan hasil CalcLot) |
 | InpBridgeUrl | "https://ect-terminal.vercel.app" (default v1.26) | URL dasar website E.C.T (kosongkan hanya bila pakai server sendiri; tanpa token, bridge tetap mati) |
 | InpBridgeToken | "" (kosong = bridge mati) | Token bridge PRIBADI member (dibuat di halaman /ea website) |
 | InpHeartbeatSec | 30 | Interval heartbeat ke website (detik) |
