@@ -1,8 +1,14 @@
 //+------------------------------------------------------------------+
 //|                                              EnigmaSMC_EA.mq5    |
-//|  EnigmaSMC EA v1.29 — SUPER (Dow + CRT + news-lock + misi harian)  |
+//|  EnigmaSMC EA v1.30 — SUPER (Dow + CRT + news-lock + misi harian)  |
 //|  Smart Money Concept + Supply & Demand + Volume Profile EA (MT5)  |
 //|  Cent account $10 (= 1,000 USC). Telegram controlled.             |
+//|  v1.30 (2026-12-06): FIX bug spread emas — cap 30 points forex     |
+//|   (5 digit) memblokir SEMUA entry XAUUSD (3 digit, spread normal   |
+//|   ~200 pts = $0,20; backtest emas 0 trade di semua mode). Cap      |
+//|   sekarang per digit: >=4 digit 30, 3 digit (emas) 600, <=2 digit  |
+//|   5000. Cek broker yang tadinya diam (stops level, spread>20% SL,  |
+//|   margin) kini menulis alasan blokir. Logika strategi TIDAK berubah.|
 //|                                                                    |
 //|  PIPELINE (ketat, 4 tahap):                                          |
 //|   ANALISA   — scan struktur + skor confluence /8 (bar tertutup saja) |
@@ -217,7 +223,7 @@
 //|   tetap berlaku (tes v1.18 di periode yang sama).                   |
 //+------------------------------------------------------------------+
 #property copyright "EnigmaSMC_EA — paper/demo first, no profit promise"
-#property version   "1.29"
+#property version   "1.30"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -280,6 +286,7 @@ input double InpQuickProfitUSDIntraday = 0.10;  // Ambang profit (USD) tutup cep
 //--- inputs: filters
 input int    InpMaxSpreadPoints = 30;          // Max spread in points (0 = no limit)
 input int    InpMaxSpreadPointsBTC = 5000;     // Max spread (points) bila _Digits <= 2 (BTCUSD) — 30 pts = $0,30 akan memblokir hampir semua entry BTC; verifikasi spread live di VPS dan sesuaikan (v1.20 M3)
+input int    InpMaxSpreadPointsGold = 600;     // Max spread (points) bila _Digits == 3 (XAUUSD: spread normal ~200 pts = $0,20; cap 30 pts forex memblokir semua entry emas — v1.30)
 input bool   InpUseSession      = true;        // Trade only in session hours
 input int    InpSessionStartGMT = 7;           // Session start hour (GMT)
 input int    InpSessionEndGMT   = 20;          // Session end hour (GMT)
@@ -893,7 +900,7 @@ void SendHeartbeat()
          DoubleToString(lcLot, 2), DoubleToString(lcProfit, 2), (long)lcTime);
    }
    string json = StringFormat(
-      "{\"magic\":%I64u,\"version\":\"1.29\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
+      "{\"magic\":%I64u,\"version\":\"1.30\",\"symbol\":\"%s\",\"running\":%s,\"state\":\"%s\",\"mode\":\"%s\","
       "\"balance\":%s,\"equity\":%s,\"margin\":%s,\"freeMargin\":%s,\"marginLevel\":%s,\"floatingPnL\":%s,"
       "\"tradesToday\":%d,\"dailyPnL\":%s,\"lastClosedPnL\":%s,"
       "\"lastEvent\":\"%s\",\"reportedAt\":\"%s\",\"position\":%s,\"lastClosed\":%s}",
@@ -1901,9 +1908,14 @@ double CalcLot(double slDistancePoints, double &outActualRiskPct)
 
 bool SpreadOK()
 {
-   // v1.20 M3: BTCUSD (_Digits<=2) pakai batas sendiri — 30 points di
-   // BTC = $0,30 dan akan memblokir hampir semua entry BTC.
-   int maxPts = (_Digits <= 2) ? InpMaxSpreadPointsBTC : InpMaxSpreadPoints;
+   // v1.20 M3 + v1.30: cap spread per digit simbol — 30 points hanya
+   // masuk akal untuk forex 4/5 digit. Emas 3 digit spread normalnya
+   // ~200 points ($0,20) dan BTC <=2 digit jauh lebih besar; cap forex
+   // yang dipaksakan ke emas memblokir semua entry (backtest 2026-12-06:
+   // XAUUSDc 0 trade di semua mode, 398 percobaan entry gugur di sini).
+   int maxPts = (_Digits <= 2) ? InpMaxSpreadPointsBTC
+              : (_Digits == 3) ? InpMaxSpreadPointsGold
+              : InpMaxSpreadPoints;
    if(maxPts <= 0) return true;
    double spread = (SymbolInfoDouble(_Symbol, SYMBOL_ASK) -
                     SymbolInfoDouble(_Symbol, SYMBOL_BID)) / _Point;
@@ -2393,13 +2405,26 @@ void TryEntry()
 
    // v1.20 audit #7: cek broker sebelum kirim order — SL di bawah jarak
    // minimum broker, spread > 20% SL, dan margin bebas tidak cukup.
+   // v1.30: alasan blokir ditulis (dulu diam — bug spread emas 0 trade
+   // tidak terlihat dari log).
    double stopsLevel = (double)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL);
-   if(slDist / point < stopsLevel) return;
-   if((ask - bid) > 0.2 * slDist) return;
+   if(slDist / point < stopsLevel)
+   {
+      SetBlockReason("SKIP: SL di bawah stops level broker");
+      return;
+   }
+   if((ask - bid) > 0.2 * slDist)
+   {
+      SetBlockReason("SKIP: spread > 20% jarak SL");
+      return;
+   }
    double marginNeed = 0.0;
    if(!OrderCalcMargin((dir == 1) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL, _Symbol, lot, entry, marginNeed) ||
       marginNeed > AccountInfoDouble(ACCOUNT_MARGIN_FREE))
+   {
+      SetBlockReason("SKIP: margin bebas tidak cukup untuk lot ini");
       return;
+   }
 
    trade.SetExpertMagicNumber(InpMagic);
    trade.SetDeviationInPoints(10);
@@ -2790,13 +2815,25 @@ void TryEntrySantai()
    }
 
    // v1.20 audit #7: cek broker sebelum kirim order.
+   // v1.30: alasan blokir ditulis (dulu diam).
    double stopsLevel = (double)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL);
-   if(slDist / point < stopsLevel) return;
-   if((ask - bid) > 0.2 * slDist) return;
+   if(slDist / point < stopsLevel)
+   {
+      SetBlockReason("SKIP: SL di bawah stops level broker");
+      return;
+   }
+   if((ask - bid) > 0.2 * slDist)
+   {
+      SetBlockReason("SKIP: spread > 20% jarak SL");
+      return;
+   }
    double marginNeed = 0.0;
    if(!OrderCalcMargin((dir == 1) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL, _Symbol, lot, entry, marginNeed) ||
       marginNeed > AccountInfoDouble(ACCOUNT_MARGIN_FREE))
+   {
+      SetBlockReason("SKIP: margin bebas tidak cukup untuk lot ini");
       return;
+   }
 
    trade.SetExpertMagicNumber(InpMagic);
    trade.SetDeviationInPoints(10);
@@ -3626,7 +3663,7 @@ int OnInit()
    }
    g_lastEvent = g_tradingEnabled ? "EA loaded — trading ENABLED (InpStartEnabled)"
                                   : "EA loaded — send /start in Telegram to enable trading";
-   Print("EnigmaSMC_EA v1.29 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
+   Print("EnigmaSMC_EA v1.30 loaded on ", _Symbol, " — Mode: ", ModeLabel(g_mode),
          " (", ModeDesc(g_mode), "). Trading starts ",
          g_tradingEnabled ? "ENABLED." : "STOPPED; use Telegram /start.");
    if(TelegramEnabled())
