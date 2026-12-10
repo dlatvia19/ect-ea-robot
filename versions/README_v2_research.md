@@ -167,3 +167,22 @@ Kesimpulan jujur: file ini adalah fondasi profesional yang aman secara
 desain, **bukan bukti profit**. Kepercayaan member dibangun dari gerbang uji
 di atas dilewati sungguhan dan hasilnya dilaporkan apa adanya — termasuk
 bila hasilnya gagal dan versi ini tidak jadi live.
+
+## Iterasi satu variabel (2026-12-10, real ticks, 1000 USC, lot 0,01)
+
+Diagnosa penghitung skip baseline (skor 6, ADX 20): penolak terbesar di dalam
+sesi adalah skor (9.279–12.800 bar/pair/periode), lalu ADX (2.342–3.291),
+bias/Dow, ATR. Risk cap 1% hampir tidak pernah menolak (0–1).
+
+Iterasi 1 — InpMinScore 6→5 saja: trade naik bermakna 0–4 → 15–38/pair.
+XAU OOS net -12,60 PF 0,78 DD 3,28% 26 trade WR 50%; XAU in-sample +9,20
+PF 1,19 DD 2,28% 38 trade WR 52,6%. XAG PF 0,46/0,47 net -40,60/-45,50.
+GBP PF 1,07/0,42. USDJPY PF 0,07/0,29. GAGAL gerbang PF>1,3 dua periode.
+
+Iterasi 2 — tambah InpMinADX 20→15: trade naik lagi (19–48) tapi PF turun
+hampir di semua pair. XAU OOS -16,30 PF 0,75; in-sample +15,20 PF 1,27
+DD 2,33% 43 trade. XAG PF 0,47/0,49, GBP 0,87/0,34, USDJPY 0,19/0,25.
+GAGAL gerbang. Melonggarkan filter menambah trade tapi menggerus kualitas;
+iterasi pelonggaran dihentikan agar tidak overfit. v2 tidak dipakai,
+v1.31 live tidak disentuh. Catatan: kerugian per trade XAG besar relatif
+pair lain — verifikasi tick value/risiko uang perak sebelum uji lanjutan.
