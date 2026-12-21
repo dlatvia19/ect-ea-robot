@@ -1,0 +1,590 @@
+{
+ "XAUUSD_M5": {
+  "baseline_v131": {
+   "JanMei": {
+    "trades": 26,
+    "net_usc": -49.86,
+    "pf": 0.609,
+    "wr_pct": 61.5,
+    "maxdd_pct": 6.51,
+    "avg_lot": 0.011,
+    "why": {
+     "TP": 0,
+     "SL": 10,
+     "BE": 0,
+     "QUICK": 16,
+     "END": 0
+    }
+   },
+   "JunDes": {
+    "trades": 53,
+    "net_usc": 14.2,
+    "pf": 1.091,
+    "wr_pct": 64.2,
+    "maxdd_pct": 3.94,
+    "avg_lot": 0.012,
+    "why": {
+     "TP": 1,
+     "SL": 18,
+     "BE": 1,
+     "QUICK": 33,
+     "END": 0
+    }
+   }
+  },
+  "combo_ATR1.4_Quick7.5_ADX15": {
+   "JanMei": {
+    "trades": 31,
+    "net_usc": 10.16,
+    "pf": 1.084,
+    "wr_pct": 54.8,
+    "maxdd_pct": 2.71,
+    "avg_lot": 0.011,
+    "why": {
+     "TP": 3,
+     "SL": 11,
+     "BE": 3,
+     "QUICK": 14,
+     "END": 0
+    }
+   },
+   "JunDes": {
+    "trades": 58,
+    "net_usc": 83.62,
+    "pf": 1.563,
+    "wr_pct": 50.0,
+    "maxdd_pct": 3.3,
+    "avg_lot": 0.013,
+    "why": {
+     "TP": 5,
+     "SL": 19,
+     "BE": 10,
+     "QUICK": 24,
+     "END": 0
+    }
+   }
+  },
+  "combo_normalized_lotfraksi_quick0.5R": {
+   "JanMei": {
+    "trades": 31,
+    "net_usc": 13.88,
+    "pf": 1.147,
+    "wr_pct": 71.0,
+    "maxdd_pct": 4.15,
+    "avg_lot": 0.012,
+    "why": {
+     "TP": 0,
+     "SL": 9,
+     "BE": 0,
+     "QUICK": 22,
+     "END": 0
+    }
+   },
+   "JunDes": {
+    "trades": 63,
+    "net_usc": 46.6,
+    "pf": 1.251,
+    "wr_pct": 71.4,
+    "maxdd_pct": 4.17,
+    "avg_lot": 0.017,
+    "why": {
+     "TP": 2,
+     "SL": 18,
+     "BE": 0,
+     "QUICK": 43,
+     "END": 0
+    }
+   }
+  }
+ },
+ "BTCUSD_M5": {
+  "baseline_v131": {
+   "JanMei": {
+    "trades": 17,
+    "net_usc": -1071.69,
+    "pf": 0.0,
+    "wr_pct": 0.0,
+    "maxdd_pct": 107.17,
+    "avg_lot": 0.01,
+    "why": {
+     "TP": 0,
+     "SL": 3,
+     "BE": 0,
+     "QUICK": 14,
+     "END": 0
+    }
+   },
+   "JunDes": {
+    "trades": 33,
+    "net_usc": -1004.44,
+    "pf": 0.402,
+    "wr_pct": 6.1,
+    "maxdd_pct": 100.35,
+    "avg_lot": 0.01,
+    "why": {
+     "TP": 2,
+     "SL": 10,
+     "BE": 0,
+     "QUICK": 21,
+     "END": 0
+    }
+   }
+  },
+  "combo_ATR1.4_Quick7.5_ADX15": {
+   "JanMei": {
+    "trades": 46,
+    "net_usc": -1143.04,
+    "pf": 0.324,
+    "wr_pct": 8.7,
+    "maxdd_pct": 110.73,
+    "avg_lot": 0.01,
+    "why": {
+     "TP": 4,
+     "SL": 7,
+     "BE": 0,
+     "QUICK": 35,
+     "END": 0
+    }
+   },
+   "JunDes": {
+    "trades": 41,
+    "net_usc": -1051.34,
+    "pf": 0.346,
+    "wr_pct": 4.9,
+    "maxdd_pct": 104.36,
+    "avg_lot": 0.01,
+    "why": {
+     "TP": 2,
+     "SL": 10,
+     "BE": 0,
+     "QUICK": 29,
+     "END": 0
+    }
+   }
+  },
+  "combo_normalized_lotfraksi_quick0.5R": {
+   "JanMei": {
+    "trades": 77,
+    "net_usc": 33.84,
+    "pf": 1.13,
+    "wr_pct": 71.4,
+    "maxdd_pct": 5.49,
+    "avg_lot": 0.001,
+    "why": {
+     "TP": 7,
+     "SL": 22,
+     "BE": 0,
+     "QUICK": 48,
+     "END": 0
+    }
+   },
+   "JunDes": {
+    "trades": 87,
+    "net_usc": -188.55,
+    "pf": 0.507,
+    "wr_pct": 55.2,
+    "maxdd_pct": 21.39,
+    "avg_lot": 0.001,
+    "why": {
+     "TP": 5,
+     "SL": 39,
+     "BE": 0,
+     "QUICK": 43,
+     "END": 0
+    }
+   }
+  }
+ },
+ "EURUSD_H1": {
+  "baseline_v131": {
+   "JanMei": {
+    "trades": 0,
+    "net_usc": 0.0,
+    "pf": null,
+    "wr_pct": 0,
+    "maxdd_pct": 0.0,
+    "avg_lot": 0,
+    "why": {
+     "TP": 0,
+     "SL": 0,
+     "BE": 0,
+     "QUICK": 0,
+     "END": 0
+    }
+   },
+   "JunDes": {
+    "trades": 1,
+    "net_usc": -9.96,
+    "pf": 0.0,
+    "wr_pct": 0.0,
+    "maxdd_pct": 1.0,
+    "avg_lot": 0.11,
+    "why": {
+     "TP": 0,
+     "SL": 1,
+     "BE": 0,
+     "QUICK": 0,
+     "END": 0
+    }
+   }
+  },
+  "combo_ATR1.4_Quick7.5_ADX15": {
+   "JanMei": {
+    "trades": 0,
+    "net_usc": 0.0,
+    "pf": null,
+    "wr_pct": 0,
+    "maxdd_pct": 0.0,
+    "avg_lot": 0,
+    "why": {
+     "TP": 0,
+     "SL": 0,
+     "BE": 0,
+     "QUICK": 0,
+     "END": 0
+    }
+   },
+   "JunDes": {
+    "trades": 1,
+    "net_usc": -9.96,
+    "pf": 0.0,
+    "wr_pct": 0.0,
+    "maxdd_pct": 1.0,
+    "avg_lot": 0.11,
+    "why": {
+     "TP": 0,
+     "SL": 1,
+     "BE": 0,
+     "QUICK": 0,
+     "END": 0
+    }
+   }
+  },
+  "combo_normalized_lotfraksi_quick0.5R": {
+   "JanMei": {
+    "trades": 0,
+    "net_usc": 0.0,
+    "pf": null,
+    "wr_pct": 0,
+    "maxdd_pct": 0.0,
+    "avg_lot": 0,
+    "why": {
+     "TP": 0,
+     "SL": 0,
+     "BE": 0,
+     "QUICK": 0,
+     "END": 0
+    }
+   },
+   "JunDes": {
+    "trades": 1,
+    "net_usc": -10.71,
+    "pf": 0.0,
+    "wr_pct": 0.0,
+    "maxdd_pct": 1.07,
+    "avg_lot": 0.118,
+    "why": {
+     "TP": 0,
+     "SL": 1,
+     "BE": 0,
+     "QUICK": 0,
+     "END": 0
+    }
+   }
+  }
+ },
+ "GBPUSD_H1": {
+  "baseline_v131": {
+   "JanMei": {
+    "trades": 0,
+    "net_usc": 0.0,
+    "pf": null,
+    "wr_pct": 0,
+    "maxdd_pct": 0.0,
+    "avg_lot": 0,
+    "why": {
+     "TP": 0,
+     "SL": 0,
+     "BE": 0,
+     "QUICK": 0,
+     "END": 0
+    }
+   },
+   "JunDes": {
+    "trades": 1,
+    "net_usc": 4.37,
+    "pf": null,
+    "wr_pct": 100.0,
+    "maxdd_pct": 0.0,
+    "avg_lot": 0.07,
+    "why": {
+     "TP": 0,
+     "SL": 0,
+     "BE": 0,
+     "QUICK": 1,
+     "END": 0
+    }
+   }
+  },
+  "combo_ATR1.4_Quick7.5_ADX15": {
+   "JanMei": {
+    "trades": 0,
+    "net_usc": 0.0,
+    "pf": null,
+    "wr_pct": 0,
+    "maxdd_pct": 0.0,
+    "avg_lot": 0,
+    "why": {
+     "TP": 0,
+     "SL": 0,
+     "BE": 0,
+     "QUICK": 0,
+     "END": 0
+    }
+   },
+   "JunDes": {
+    "trades": 2,
+    "net_usc": 6.42,
+    "pf": 11.19,
+    "wr_pct": 50.0,
+    "maxdd_pct": 0.06,
+    "avg_lot": 0.06,
+    "why": {
+     "TP": 0,
+     "SL": 0,
+     "BE": 1,
+     "QUICK": 1,
+     "END": 0
+    }
+   }
+  },
+  "combo_normalized_lotfraksi_quick0.5R": {
+   "JanMei": {
+    "trades": 0,
+    "net_usc": 0.0,
+    "pf": null,
+    "wr_pct": 0,
+    "maxdd_pct": 0.0,
+    "avg_lot": 0,
+    "why": {
+     "TP": 0,
+     "SL": 0,
+     "BE": 0,
+     "QUICK": 0,
+     "END": 0
+    }
+   },
+   "JunDes": {
+    "trades": 2,
+    "net_usc": 8.85,
+    "pf": null,
+    "wr_pct": 100.0,
+    "maxdd_pct": 0.0,
+    "avg_lot": 0.065,
+    "why": {
+     "TP": 0,
+     "SL": 0,
+     "BE": 0,
+     "QUICK": 2,
+     "END": 0
+    }
+   }
+  }
+ },
+ "USDJPY_H1": {
+  "baseline_v131": {
+   "JanMei": {
+    "trades": 0,
+    "net_usc": 0.0,
+    "pf": null,
+    "wr_pct": 0,
+    "maxdd_pct": 0.0,
+    "avg_lot": 0,
+    "why": {
+     "TP": 0,
+     "SL": 0,
+     "BE": 0,
+     "QUICK": 0,
+     "END": 0
+    }
+   },
+   "JunDes": {
+    "trades": 1,
+    "net_usc": -10.13,
+    "pf": 0.0,
+    "wr_pct": 0.0,
+    "maxdd_pct": 1.01,
+    "avg_lot": 0.11,
+    "why": {
+     "TP": 0,
+     "SL": 1,
+     "BE": 0,
+     "QUICK": 0,
+     "END": 0
+    }
+   }
+  },
+  "combo_ATR1.4_Quick7.5_ADX15": {
+   "JanMei": {
+    "trades": 0,
+    "net_usc": 0.0,
+    "pf": null,
+    "wr_pct": 0,
+    "maxdd_pct": 0.0,
+    "avg_lot": 0,
+    "why": {
+     "TP": 0,
+     "SL": 0,
+     "BE": 0,
+     "QUICK": 0,
+     "END": 0
+    }
+   },
+   "JunDes": {
+    "trades": 1,
+    "net_usc": -10.13,
+    "pf": 0.0,
+    "wr_pct": 0.0,
+    "maxdd_pct": 1.01,
+    "avg_lot": 0.11,
+    "why": {
+     "TP": 0,
+     "SL": 1,
+     "BE": 0,
+     "QUICK": 0,
+     "END": 0
+    }
+   }
+  },
+  "combo_normalized_lotfraksi_quick0.5R": {
+   "JanMei": {
+    "trades": 0,
+    "net_usc": 0.0,
+    "pf": null,
+    "wr_pct": 0,
+    "maxdd_pct": 0.0,
+    "avg_lot": 0,
+    "why": {
+     "TP": 0,
+     "SL": 0,
+     "BE": 0,
+     "QUICK": 0,
+     "END": 0
+    }
+   },
+   "JunDes": {
+    "trades": 1,
+    "net_usc": -10.68,
+    "pf": 0.0,
+    "wr_pct": 0.0,
+    "maxdd_pct": 1.07,
+    "avg_lot": 0.116,
+    "why": {
+     "TP": 0,
+     "SL": 1,
+     "BE": 0,
+     "QUICK": 0,
+     "END": 0
+    }
+   }
+  }
+ },
+ "NASDAQ_NQ_H1": {
+  "baseline_v131": {
+   "JanMei": {
+    "trades": 3,
+    "net_usc": 12.0,
+    "pf": null,
+    "wr_pct": 100.0,
+    "maxdd_pct": 0.0,
+    "avg_lot": 0.01,
+    "why": {
+     "TP": 0,
+     "SL": 0,
+     "BE": 0,
+     "QUICK": 3,
+     "END": 0
+    }
+   },
+   "JunDes": {
+    "trades": 17,
+    "net_usc": -215.28,
+    "pf": 0.218,
+    "wr_pct": 88.2,
+    "maxdd_pct": 25.13,
+    "avg_lot": 0.01,
+    "why": {
+     "TP": 0,
+     "SL": 2,
+     "BE": 0,
+     "QUICK": 15,
+     "END": 0
+    }
+   }
+  },
+  "combo_ATR1.4_Quick7.5_ADX15": {
+   "JanMei": {
+    "trades": 6,
+    "net_usc": -12.54,
+    "pf": 0.722,
+    "wr_pct": 83.3,
+    "maxdd_pct": 4.5,
+    "avg_lot": 0.01,
+    "why": {
+     "TP": 0,
+     "SL": 1,
+     "BE": 0,
+     "QUICK": 5,
+     "END": 0
+    }
+   },
+   "JunDes": {
+    "trades": 18,
+    "net_usc": -171.28,
+    "pf": 0.378,
+    "wr_pct": 88.9,
+    "maxdd_pct": 24.28,
+    "avg_lot": 0.01,
+    "why": {
+     "TP": 0,
+     "SL": 2,
+     "BE": 0,
+     "QUICK": 16,
+     "END": 0
+    }
+   }
+  },
+  "combo_normalized_lotfraksi_quick0.5R": {
+   "JanMei": {
+    "trades": 6,
+    "net_usc": 8.51,
+    "pf": 1.422,
+    "wr_pct": 66.7,
+    "maxdd_pct": 2.02,
+    "avg_lot": 0.001,
+    "why": {
+     "TP": 1,
+     "SL": 2,
+     "BE": 0,
+     "QUICK": 3,
+     "END": 0
+    }
+   },
+   "JunDes": {
+    "trades": 14,
+    "net_usc": -35.53,
+    "pf": 0.484,
+    "wr_pct": 50.0,
+    "maxdd_pct": 4.5,
+    "avg_lot": 0.001,
+    "why": {
+     "TP": 0,
+     "SL": 7,
+     "BE": 0,
+     "QUICK": 7,
+     "END": 0
+    }
+   }
+  }
+ }
+}
