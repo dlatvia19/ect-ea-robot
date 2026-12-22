@@ -1,0 +1,1526 @@
+{
+ "BTCUSDT_M5": {
+  "A_konfluensi_TP1.43": {
+   "JanMei2026": {
+    "trades": 148,
+    "net_idr": -45555,
+    "net_pct": -45.56,
+    "pf": 0.237,
+    "wr_pct": 27.0,
+    "maxdd_pct": 45.56,
+    "fees_idr": 50798,
+    "funding_idr": 0,
+    "avg_notional_usd": 13.0,
+    "why": {
+     "TP": 48,
+     "SL": 58,
+     "BE": 42,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 165,
+    "net_idr": -58621,
+    "net_pct": -58.62,
+    "pf": 0.134,
+    "wr_pct": 17.6,
+    "maxdd_pct": 58.63,
+    "fees_idr": 52639,
+    "funding_idr": 0,
+    "avg_notional_usd": 12.08,
+    "why": {
+     "TP": 42,
+     "SL": 74,
+     "BE": 49,
+     "END": 0
+    }
+   }
+  },
+  "B_+delta_orderflow": {
+   "JanMei2026": {
+    "trades": 125,
+    "net_idr": -37767,
+    "net_pct": -37.77,
+    "pf": 0.262,
+    "wr_pct": 28.8,
+    "maxdd_pct": 37.77,
+    "fees_idr": 45034,
+    "funding_idr": 0,
+    "avg_notional_usd": 13.65,
+    "why": {
+     "TP": 43,
+     "SL": 46,
+     "BE": 36,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 131,
+    "net_idr": -50597,
+    "net_pct": -50.6,
+    "pf": 0.127,
+    "wr_pct": 16.8,
+    "maxdd_pct": 50.6,
+    "fees_idr": 43626,
+    "funding_idr": 0,
+    "avg_notional_usd": 12.61,
+    "why": {
+     "TP": 31,
+     "SL": 59,
+     "BE": 41,
+     "END": 0
+    }
+   }
+  },
+  "C_+delta+sweep_wajib": {
+   "JanMei2026": {
+    "trades": 90,
+    "net_idr": -29058,
+    "net_pct": -29.06,
+    "pf": 0.26,
+    "wr_pct": 28.9,
+    "maxdd_pct": 29.06,
+    "fees_idr": 33326,
+    "funding_idr": 0,
+    "avg_notional_usd": 14.03,
+    "why": {
+     "TP": 31,
+     "SL": 34,
+     "BE": 25,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 90,
+    "net_idr": -38604,
+    "net_pct": -38.6,
+    "pf": 0.137,
+    "wr_pct": 17.8,
+    "maxdd_pct": 39.51,
+    "fees_idr": 32865,
+    "funding_idr": 0,
+    "avg_notional_usd": 13.83,
+    "why": {
+     "TP": 23,
+     "SL": 43,
+     "BE": 24,
+     "END": 0
+    }
+   }
+  },
+  "D_konfluensi_TP2R": {
+   "JanMei2026": {
+    "trades": 139,
+    "net_idr": -44658,
+    "net_pct": -44.66,
+    "pf": 0.259,
+    "wr_pct": 19.4,
+    "maxdd_pct": 44.66,
+    "fees_idr": 47918,
+    "funding_idr": 0,
+    "avg_notional_usd": 13.06,
+    "why": {
+     "TP": 30,
+     "SL": 54,
+     "BE": 55,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 162,
+    "net_idr": -58453,
+    "net_pct": -58.45,
+    "pf": 0.146,
+    "wr_pct": 12.3,
+    "maxdd_pct": 58.75,
+    "fees_idr": 51626,
+    "funding_idr": 0,
+    "avg_notional_usd": 12.07,
+    "why": {
+     "TP": 29,
+     "SL": 72,
+     "BE": 61,
+     "END": 0
+    }
+   }
+  },
+  "E_skor>=7_+delta": {
+   "JanMei2026": {
+    "trades": 19,
+    "net_idr": -10471,
+    "net_pct": -10.47,
+    "pf": 0.089,
+    "wr_pct": 15.8,
+    "maxdd_pct": 10.94,
+    "fees_idr": 8783,
+    "funding_idr": 0,
+    "avg_notional_usd": 17.51,
+    "why": {
+     "TP": 4,
+     "SL": 8,
+     "BE": 7,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 25,
+    "net_idr": -15345,
+    "net_pct": -15.34,
+    "pf": 0.117,
+    "wr_pct": 16.0,
+    "maxdd_pct": 15.95,
+    "fees_idr": 10555,
+    "funding_idr": 0,
+    "avg_notional_usd": 15.99,
+    "why": {
+     "TP": 4,
+     "SL": 17,
+     "BE": 4,
+     "END": 0
+    }
+   }
+  },
+  "F_maker_fee0.04_+delta": {
+   "JanMei2026": {
+    "trades": 125,
+    "net_idr": -8992,
+    "net_pct": -8.99,
+    "pf": 0.814,
+    "wr_pct": 32.8,
+    "maxdd_pct": 14.23,
+    "fees_idr": 19128,
+    "funding_idr": 0,
+    "avg_notional_usd": 23.19,
+    "why": {
+     "TP": 43,
+     "SL": 46,
+     "BE": 36,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 131,
+    "net_idr": -28636,
+    "net_pct": -28.64,
+    "pf": 0.42,
+    "wr_pct": 22.9,
+    "maxdd_pct": 30.28,
+    "fees_idr": 17325,
+    "funding_idr": 0,
+    "avg_notional_usd": 20.04,
+    "why": {
+     "TP": 31,
+     "SL": 59,
+     "BE": 41,
+     "END": 0
+    }
+   }
+  },
+  "G_tanpa_biaya_diagnostik": {
+   "JanMei2026": {
+    "trades": 125,
+    "net_idr": 11499,
+    "net_pct": 11.5,
+    "pf": 1.264,
+    "wr_pct": 34.4,
+    "maxdd_pct": 6.54,
+    "fees_idr": 0,
+    "funding_idr": 0,
+    "avg_notional_usd": 27.59,
+    "why": {
+     "TP": 43,
+     "SL": 46,
+     "BE": 36,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 131,
+    "net_idr": -12905,
+    "net_pct": -12.91,
+    "pf": 0.701,
+    "wr_pct": 23.7,
+    "maxdd_pct": 16.42,
+    "fees_idr": 0,
+    "funding_idr": 0,
+    "avg_notional_usd": 23.69,
+    "why": {
+     "TP": 31,
+     "SL": 59,
+     "BE": 41,
+     "END": 0
+    }
+   }
+  }
+ },
+ "BTCUSDT_M15": {
+  "A_konfluensi_TP1.43": {
+   "JanMei2026": {
+    "trades": 46,
+    "net_idr": -7046,
+    "net_pct": -7.05,
+    "pf": 0.638,
+    "wr_pct": 39.1,
+    "maxdd_pct": 8.75,
+    "fees_idr": 12751,
+    "funding_idr": 16,
+    "avg_notional_usd": 10.5,
+    "why": {
+     "TP": 18,
+     "SL": 17,
+     "BE": 11,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 56,
+    "net_idr": -11175,
+    "net_pct": -11.18,
+    "pf": 0.554,
+    "wr_pct": 33.9,
+    "maxdd_pct": 16.08,
+    "fees_idr": 15982,
+    "funding_idr": 14,
+    "avg_notional_usd": 10.81,
+    "why": {
+     "TP": 19,
+     "SL": 22,
+     "BE": 15,
+     "END": 0
+    }
+   }
+  },
+  "B_+delta_orderflow": {
+   "JanMei2026": {
+    "trades": 34,
+    "net_idr": -1086,
+    "net_pct": -1.09,
+    "pf": 0.91,
+    "wr_pct": 44.1,
+    "maxdd_pct": 3.41,
+    "fees_idr": 9835,
+    "funding_idr": 17,
+    "avg_notional_usd": 10.96,
+    "why": {
+     "TP": 15,
+     "SL": 9,
+     "BE": 10,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 35,
+    "net_idr": -6670,
+    "net_pct": -6.67,
+    "pf": 0.573,
+    "wr_pct": 34.3,
+    "maxdd_pct": 10.63,
+    "fees_idr": 9881,
+    "funding_idr": 15,
+    "avg_notional_usd": 10.69,
+    "why": {
+     "TP": 12,
+     "SL": 13,
+     "BE": 10,
+     "END": 0
+    }
+   }
+  },
+  "C_+delta+sweep_wajib": {
+   "JanMei2026": {
+    "trades": 21,
+    "net_idr": 956,
+    "net_pct": 0.96,
+    "pf": 1.15,
+    "wr_pct": 52.4,
+    "maxdd_pct": 2.49,
+    "fees_idr": 6344,
+    "funding_idr": 17,
+    "avg_notional_usd": 11.44,
+    "why": {
+     "TP": 11,
+     "SL": 5,
+     "BE": 5,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 23,
+    "net_idr": -4612,
+    "net_pct": -4.61,
+    "pf": 0.559,
+    "wr_pct": 34.8,
+    "maxdd_pct": 5.69,
+    "fees_idr": 6381,
+    "funding_idr": 0,
+    "avg_notional_usd": 10.51,
+    "why": {
+     "TP": 8,
+     "SL": 9,
+     "BE": 6,
+     "END": 0
+    }
+   }
+  },
+  "D_konfluensi_TP2R": {
+   "JanMei2026": {
+    "trades": 46,
+    "net_idr": -1691,
+    "net_pct": -1.69,
+    "pf": 0.915,
+    "wr_pct": 37.0,
+    "maxdd_pct": 7.46,
+    "fees_idr": 13009,
+    "funding_idr": 17,
+    "avg_notional_usd": 10.71,
+    "why": {
+     "TP": 17,
+     "SL": 17,
+     "BE": 12,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 54,
+    "net_idr": -13486,
+    "net_pct": -13.49,
+    "pf": 0.476,
+    "wr_pct": 20.4,
+    "maxdd_pct": 16.82,
+    "fees_idr": 15480,
+    "funding_idr": 14,
+    "avg_notional_usd": 10.86,
+    "why": {
+     "TP": 11,
+     "SL": 21,
+     "BE": 22,
+     "END": 0
+    }
+   }
+  },
+  "E_skor>=7_+delta": {
+   "JanMei2026": {
+    "trades": 4,
+    "net_idr": 144,
+    "net_pct": 0.14,
+    "pf": 1.242,
+    "wr_pct": 50.0,
+    "maxdd_pct": 0.6,
+    "fees_idr": 1463,
+    "funding_idr": 0,
+    "avg_notional_usd": 13.85,
+    "why": {
+     "TP": 2,
+     "SL": 0,
+     "BE": 2,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 2,
+    "net_idr": -34,
+    "net_pct": -0.03,
+    "pf": 0.966,
+    "wr_pct": 50.0,
+    "maxdd_pct": 1.0,
+    "fees_idr": 466,
+    "funding_idr": 0,
+    "avg_notional_usd": 8.83,
+    "why": {
+     "TP": 1,
+     "SL": 1,
+     "BE": 0,
+     "END": 0
+    }
+   }
+  },
+  "F_maker_fee0.04_+delta": {
+   "JanMei2026": {
+    "trades": 34,
+    "net_idr": 8128,
+    "net_pct": 8.13,
+    "pf": 1.782,
+    "wr_pct": 44.1,
+    "maxdd_pct": 2.05,
+    "fees_idr": 3401,
+    "funding_idr": 23,
+    "avg_notional_usd": 15.16,
+    "why": {
+     "TP": 15,
+     "SL": 9,
+     "BE": 10,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 35,
+    "net_idr": 432,
+    "net_pct": 0.43,
+    "pf": 1.031,
+    "wr_pct": 34.3,
+    "maxdd_pct": 7.1,
+    "fees_idr": 3375,
+    "funding_idr": 19,
+    "avg_notional_usd": 14.61,
+    "why": {
+     "TP": 12,
+     "SL": 13,
+     "BE": 10,
+     "END": 0
+    }
+   }
+  },
+  "G_tanpa_biaya_diagnostik": {
+   "JanMei2026": {
+    "trades": 34,
+    "net_idr": 12862,
+    "net_pct": 12.86,
+    "pf": 2.382,
+    "wr_pct": 44.1,
+    "maxdd_pct": 1.99,
+    "fees_idr": 0,
+    "funding_idr": 26,
+    "avg_notional_usd": 17.05,
+    "why": {
+     "TP": 15,
+     "SL": 9,
+     "BE": 10,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 35,
+    "net_idr": 4140,
+    "net_pct": 4.14,
+    "pf": 1.322,
+    "wr_pct": 34.3,
+    "maxdd_pct": 5.53,
+    "fees_idr": 0,
+    "funding_idr": 22,
+    "avg_notional_usd": 16.44,
+    "why": {
+     "TP": 12,
+     "SL": 13,
+     "BE": 10,
+     "END": 0
+    }
+   }
+  }
+ },
+ "BTCUSDT_H1": {
+  "A_konfluensi_TP1.43": {
+   "JanMei2026": {
+    "trades": 16,
+    "net_idr": -3081,
+    "net_pct": -3.08,
+    "pf": 0.59,
+    "wr_pct": 31.2,
+    "maxdd_pct": 7.35,
+    "fees_idr": 2492,
+    "funding_idr": 24,
+    "avg_notional_usd": 5.9,
+    "why": {
+     "TP": 5,
+     "SL": 7,
+     "BE": 4,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 10,
+    "net_idr": -4466,
+    "net_pct": -4.47,
+    "pf": 0.191,
+    "wr_pct": 10.0,
+    "maxdd_pct": 4.47,
+    "fees_idr": 1773,
+    "funding_idr": 22,
+    "avg_notional_usd": 6.72,
+    "why": {
+     "TP": 1,
+     "SL": 5,
+     "BE": 4,
+     "END": 0
+    }
+   }
+  },
+  "B_+delta_orderflow": {
+   "JanMei2026": {
+    "trades": 8,
+    "net_idr": -1158,
+    "net_pct": -1.16,
+    "pf": 0.719,
+    "wr_pct": 37.5,
+    "maxdd_pct": 3.94,
+    "fees_idr": 1137,
+    "funding_idr": 25,
+    "avg_notional_usd": 5.38,
+    "why": {
+     "TP": 3,
+     "SL": 4,
+     "BE": 1,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 5,
+    "net_idr": -1201,
+    "net_pct": -1.2,
+    "pf": 0.473,
+    "wr_pct": 20.0,
+    "maxdd_pct": 2.17,
+    "fees_idr": 901,
+    "funding_idr": 9,
+    "avg_notional_usd": 6.82,
+    "why": {
+     "TP": 1,
+     "SL": 2,
+     "BE": 2,
+     "END": 0
+    }
+   }
+  },
+  "C_+delta+sweep_wajib": {
+   "JanMei2026": {
+    "trades": 5,
+    "net_idr": -982,
+    "net_pct": -0.98,
+    "pf": 0.67,
+    "wr_pct": 40.0,
+    "maxdd_pct": 2.97,
+    "fees_idr": 649,
+    "funding_idr": 5,
+    "avg_notional_usd": 4.91,
+    "why": {
+     "TP": 2,
+     "SL": 3,
+     "BE": 0,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 4,
+    "net_idr": -2256,
+    "net_pct": -2.26,
+    "pf": null,
+    "wr_pct": 0.0,
+    "maxdd_pct": 2.26,
+    "fees_idr": 753,
+    "funding_idr": 0,
+    "avg_notional_usd": 7.13,
+    "why": {
+     "TP": 0,
+     "SL": 2,
+     "BE": 2,
+     "END": 0
+    }
+   }
+  },
+  "D_konfluensi_TP2R": {
+   "JanMei2026": {
+    "trades": 15,
+    "net_idr": -2258,
+    "net_pct": -2.26,
+    "pf": 0.7,
+    "wr_pct": 26.7,
+    "maxdd_pct": 7.35,
+    "fees_idr": 2302,
+    "funding_idr": 49,
+    "avg_notional_usd": 5.81,
+    "why": {
+     "TP": 4,
+     "SL": 7,
+     "BE": 4,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 10,
+    "net_idr": -5627,
+    "net_pct": -5.63,
+    "pf": null,
+    "wr_pct": 0.0,
+    "maxdd_pct": 5.63,
+    "fees_idr": 1760,
+    "funding_idr": 22,
+    "avg_notional_usd": 6.67,
+    "why": {
+     "TP": 0,
+     "SL": 5,
+     "BE": 5,
+     "END": 0
+    }
+   }
+  },
+  "E_skor>=7_+delta": {
+   "JanMei2026": {
+    "trades": 0,
+    "net_idr": 0,
+    "net_pct": 0.0,
+    "pf": null,
+    "wr_pct": 0,
+    "maxdd_pct": 0.0,
+    "fees_idr": 0,
+    "funding_idr": 0,
+    "avg_notional_usd": 0,
+    "why": {
+     "TP": 0,
+     "SL": 0,
+     "BE": 0,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 0,
+    "net_idr": 0,
+    "net_pct": 0.0,
+    "pf": null,
+    "wr_pct": 0,
+    "maxdd_pct": 0.0,
+    "fees_idr": 0,
+    "funding_idr": 0,
+    "avg_notional_usd": 0,
+    "why": {
+     "TP": 0,
+     "SL": 0,
+     "BE": 0,
+     "END": 0
+    }
+   }
+  },
+  "F_maker_fee0.04_+delta": {
+   "JanMei2026": {
+    "trades": 8,
+    "net_idr": -184,
+    "net_pct": -0.18,
+    "pf": 0.954,
+    "wr_pct": 37.5,
+    "maxdd_pct": 3.95,
+    "fees_idr": 323,
+    "funding_idr": 28,
+    "avg_notional_usd": 6.12,
+    "why": {
+     "TP": 3,
+     "SL": 4,
+     "BE": 1,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 5,
+    "net_idr": -768,
+    "net_pct": -0.77,
+    "pf": 0.633,
+    "wr_pct": 20.0,
+    "maxdd_pct": 2.04,
+    "fees_idr": 266,
+    "funding_idr": 10,
+    "avg_notional_usd": 8.08,
+    "why": {
+     "TP": 1,
+     "SL": 2,
+     "BE": 2,
+     "END": 0
+    }
+   }
+  },
+  "G_tanpa_biaya_diagnostik": {
+   "JanMei2026": {
+    "trades": 8,
+    "net_idr": 211,
+    "net_pct": 0.21,
+    "pf": 1.053,
+    "wr_pct": 37.5,
+    "maxdd_pct": 3.95,
+    "fees_idr": 0,
+    "funding_idr": 29,
+    "avg_notional_usd": 6.42,
+    "why": {
+     "TP": 3,
+     "SL": 4,
+     "BE": 1,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 5,
+    "net_idr": -598,
+    "net_pct": -0.6,
+    "pf": 0.703,
+    "wr_pct": 20.0,
+    "maxdd_pct": 1.99,
+    "fees_idr": 0,
+    "funding_idr": 10,
+    "avg_notional_usd": 8.61,
+    "why": {
+     "TP": 1,
+     "SL": 2,
+     "BE": 2,
+     "END": 0
+    }
+   }
+  }
+ },
+ "ETHUSDT_M5": {
+  "A_konfluensi_TP1.43": {
+   "JanMei2026": {
+    "trades": 118,
+    "net_idr": -35444,
+    "net_pct": -35.44,
+    "pf": 0.267,
+    "wr_pct": 25.4,
+    "maxdd_pct": 36.84,
+    "fees_idr": 34824,
+    "funding_idr": 0,
+    "avg_notional_usd": 11.18,
+    "why": {
+     "TP": 31,
+     "SL": 41,
+     "BE": 46,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 151,
+    "net_idr": -51976,
+    "net_pct": -51.98,
+    "pf": 0.228,
+    "wr_pct": 23.8,
+    "maxdd_pct": 53.47,
+    "fees_idr": 43791,
+    "funding_idr": 0,
+    "avg_notional_usd": 10.99,
+    "why": {
+     "TP": 41,
+     "SL": 78,
+     "BE": 32,
+     "END": 0
+    }
+   }
+  },
+  "B_+delta_orderflow": {
+   "JanMei2026": {
+    "trades": 91,
+    "net_idr": -29883,
+    "net_pct": -29.88,
+    "pf": 0.248,
+    "wr_pct": 24.2,
+    "maxdd_pct": 31.4,
+    "fees_idr": 27742,
+    "funding_idr": 0,
+    "avg_notional_usd": 11.55,
+    "why": {
+     "TP": 22,
+     "SL": 33,
+     "BE": 36,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 119,
+    "net_idr": -44789,
+    "net_pct": -44.79,
+    "pf": 0.218,
+    "wr_pct": 21.8,
+    "maxdd_pct": 46.69,
+    "fees_idr": 37646,
+    "funding_idr": 0,
+    "avg_notional_usd": 11.98,
+    "why": {
+     "TP": 31,
+     "SL": 62,
+     "BE": 26,
+     "END": 0
+    }
+   }
+  },
+  "C_+delta+sweep_wajib": {
+   "JanMei2026": {
+    "trades": 64,
+    "net_idr": -20299,
+    "net_pct": -20.3,
+    "pf": 0.307,
+    "wr_pct": 26.6,
+    "maxdd_pct": 22.53,
+    "fees_idr": 20090,
+    "funding_idr": 0,
+    "avg_notional_usd": 11.89,
+    "why": {
+     "TP": 17,
+     "SL": 24,
+     "BE": 23,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 86,
+    "net_idr": -32254,
+    "net_pct": -32.25,
+    "pf": 0.245,
+    "wr_pct": 24.4,
+    "maxdd_pct": 34.34,
+    "fees_idr": 29167,
+    "funding_idr": 0,
+    "avg_notional_usd": 12.85,
+    "why": {
+     "TP": 25,
+     "SL": 42,
+     "BE": 19,
+     "END": 0
+    }
+   }
+  },
+  "D_konfluensi_TP2R": {
+   "JanMei2026": {
+    "trades": 115,
+    "net_idr": -37346,
+    "net_pct": -37.35,
+    "pf": 0.245,
+    "wr_pct": 16.5,
+    "maxdd_pct": 38.18,
+    "fees_idr": 33409,
+    "funding_idr": 0,
+    "avg_notional_usd": 11.0,
+    "why": {
+     "TP": 19,
+     "SL": 40,
+     "BE": 56,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 150,
+    "net_idr": -50858,
+    "net_pct": -50.86,
+    "pf": 0.264,
+    "wr_pct": 20.0,
+    "maxdd_pct": 52.81,
+    "fees_idr": 43516,
+    "funding_idr": 0,
+    "avg_notional_usd": 10.99,
+    "why": {
+     "TP": 31,
+     "SL": 77,
+     "BE": 42,
+     "END": 0
+    }
+   }
+  },
+  "E_skor>=7_+delta": {
+   "JanMei2026": {
+    "trades": 19,
+    "net_idr": -8012,
+    "net_pct": -8.01,
+    "pf": 0.182,
+    "wr_pct": 21.1,
+    "maxdd_pct": 8.32,
+    "fees_idr": 6791,
+    "funding_idr": 0,
+    "avg_notional_usd": 13.54,
+    "why": {
+     "TP": 4,
+     "SL": 7,
+     "BE": 8,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 22,
+    "net_idr": -10706,
+    "net_pct": -10.71,
+    "pf": 0.162,
+    "wr_pct": 18.2,
+    "maxdd_pct": 11.51,
+    "fees_idr": 9050,
+    "funding_idr": 0,
+    "avg_notional_usd": 15.58,
+    "why": {
+     "TP": 6,
+     "SL": 11,
+     "BE": 5,
+     "END": 0
+    }
+   }
+  },
+  "F_maker_fee0.04_+delta": {
+   "JanMei2026": {
+    "trades": 91,
+    "net_idr": -13265,
+    "net_pct": -13.26,
+    "pf": 0.624,
+    "wr_pct": 24.2,
+    "maxdd_pct": 17.85,
+    "fees_idr": 10607,
+    "funding_idr": 0,
+    "avg_notional_usd": 17.66,
+    "why": {
+     "TP": 22,
+     "SL": 33,
+     "BE": 36,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 119,
+    "net_idr": -27984,
+    "net_pct": -27.98,
+    "pf": 0.504,
+    "wr_pct": 26.1,
+    "maxdd_pct": 32.17,
+    "fees_idr": 14623,
+    "funding_idr": 0,
+    "avg_notional_usd": 18.62,
+    "why": {
+     "TP": 31,
+     "SL": 62,
+     "BE": 26,
+     "END": 0
+    }
+   }
+  },
+  "G_tanpa_biaya_diagnostik": {
+   "JanMei2026": {
+    "trades": 91,
+    "net_idr": -3432,
+    "net_pct": -3.43,
+    "pf": 0.893,
+    "wr_pct": 24.2,
+    "maxdd_pct": 12.04,
+    "fees_idr": 0,
+    "funding_idr": 0,
+    "avg_notional_usd": 20.65,
+    "why": {
+     "TP": 22,
+     "SL": 33,
+     "BE": 36,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 119,
+    "net_idr": -17263,
+    "net_pct": -17.26,
+    "pf": 0.684,
+    "wr_pct": 26.1,
+    "maxdd_pct": 22.93,
+    "fees_idr": 0,
+    "funding_idr": 0,
+    "avg_notional_usd": 21.8,
+    "why": {
+     "TP": 31,
+     "SL": 62,
+     "BE": 26,
+     "END": 0
+    }
+   }
+  }
+ },
+ "ETHUSDT_M15": {
+  "A_konfluensi_TP1.43": {
+   "JanMei2026": {
+    "trades": 48,
+    "net_idr": -6613,
+    "net_pct": -6.61,
+    "pf": 0.696,
+    "wr_pct": 35.4,
+    "maxdd_pct": 8.47,
+    "fees_idr": 10320,
+    "funding_idr": 0,
+    "avg_notional_usd": 8.35,
+    "why": {
+     "TP": 17,
+     "SL": 19,
+     "BE": 11,
+     "END": 1
+    }
+   },
+   "JunNov2026": {
+    "trades": 68,
+    "net_idr": -13164,
+    "net_pct": -13.16,
+    "pf": 0.564,
+    "wr_pct": 33.8,
+    "maxdd_pct": 14.64,
+    "fees_idr": 15123,
+    "funding_idr": 0,
+    "avg_notional_usd": 8.42,
+    "why": {
+     "TP": 23,
+     "SL": 29,
+     "BE": 16,
+     "END": 0
+    }
+   }
+  },
+  "B_+delta_orderflow": {
+   "JanMei2026": {
+    "trades": 41,
+    "net_idr": -5791,
+    "net_pct": -5.79,
+    "pf": 0.682,
+    "wr_pct": 34.1,
+    "maxdd_pct": 8.6,
+    "fees_idr": 8805,
+    "funding_idr": 0,
+    "avg_notional_usd": 8.13,
+    "why": {
+     "TP": 14,
+     "SL": 16,
+     "BE": 11,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 51,
+    "net_idr": -13019,
+    "net_pct": -13.02,
+    "pf": 0.47,
+    "wr_pct": 29.4,
+    "maxdd_pct": 15.43,
+    "fees_idr": 11073,
+    "funding_idr": 0,
+    "avg_notional_usd": 8.22,
+    "why": {
+     "TP": 15,
+     "SL": 24,
+     "BE": 12,
+     "END": 0
+    }
+   }
+  },
+  "C_+delta+sweep_wajib": {
+   "JanMei2026": {
+    "trades": 30,
+    "net_idr": -8726,
+    "net_pct": -8.73,
+    "pf": 0.406,
+    "wr_pct": 23.3,
+    "maxdd_pct": 9.22,
+    "fees_idr": 6115,
+    "funding_idr": 0,
+    "avg_notional_usd": 7.72,
+    "why": {
+     "TP": 7,
+     "SL": 13,
+     "BE": 10,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 41,
+    "net_idr": -10262,
+    "net_pct": -10.26,
+    "pf": 0.493,
+    "wr_pct": 29.3,
+    "maxdd_pct": 12.09,
+    "fees_idr": 8491,
+    "funding_idr": 0,
+    "avg_notional_usd": 7.84,
+    "why": {
+     "TP": 12,
+     "SL": 20,
+     "BE": 9,
+     "END": 0
+    }
+   }
+  },
+  "D_konfluensi_TP2R": {
+   "JanMei2026": {
+    "trades": 45,
+    "net_idr": -6650,
+    "net_pct": -6.65,
+    "pf": 0.682,
+    "wr_pct": 24.4,
+    "maxdd_pct": 9.18,
+    "fees_idr": 10060,
+    "funding_idr": 9,
+    "avg_notional_usd": 8.69,
+    "why": {
+     "TP": 11,
+     "SL": 17,
+     "BE": 16,
+     "END": 1
+    }
+   },
+   "JunNov2026": {
+    "trades": 66,
+    "net_idr": -14381,
+    "net_pct": -14.38,
+    "pf": 0.531,
+    "wr_pct": 22.7,
+    "maxdd_pct": 15.58,
+    "fees_idr": 14674,
+    "funding_idr": 0,
+    "avg_notional_usd": 8.42,
+    "why": {
+     "TP": 15,
+     "SL": 28,
+     "BE": 23,
+     "END": 0
+    }
+   }
+  },
+  "E_skor>=7_+delta": {
+   "JanMei2026": {
+    "trades": 8,
+    "net_idr": -2324,
+    "net_pct": -2.32,
+    "pf": 0.377,
+    "wr_pct": 25.0,
+    "maxdd_pct": 2.85,
+    "fees_idr": 1967,
+    "funding_idr": 0,
+    "avg_notional_usd": 9.31,
+    "why": {
+     "TP": 2,
+     "SL": 3,
+     "BE": 3,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 5,
+    "net_idr": -3281,
+    "net_pct": -3.28,
+    "pf": 0.17,
+    "wr_pct": 20.0,
+    "maxdd_pct": 3.28,
+    "fees_idr": 1446,
+    "funding_idr": 0,
+    "avg_notional_usd": 10.95,
+    "why": {
+     "TP": 1,
+     "SL": 4,
+     "BE": 0,
+     "END": 0
+    }
+   }
+  },
+  "F_maker_fee0.04_+delta": {
+   "JanMei2026": {
+    "trades": 41,
+    "net_idr": 796,
+    "net_pct": 0.8,
+    "pf": 1.046,
+    "wr_pct": 34.1,
+    "maxdd_pct": 5.79,
+    "fees_idr": 2802,
+    "funding_idr": 0,
+    "avg_notional_usd": 10.36,
+    "why": {
+     "TP": 14,
+     "SL": 16,
+     "BE": 11,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 51,
+    "net_idr": -6130,
+    "net_pct": -6.13,
+    "pf": 0.745,
+    "wr_pct": 29.4,
+    "maxdd_pct": 9.67,
+    "fees_idr": 3602,
+    "funding_idr": 0,
+    "avg_notional_usd": 10.7,
+    "why": {
+     "TP": 15,
+     "SL": 24,
+     "BE": 12,
+     "END": 0
+    }
+   }
+  },
+  "G_tanpa_biaya_diagnostik": {
+   "JanMei2026": {
+    "trades": 41,
+    "net_idr": 3871,
+    "net_pct": 3.87,
+    "pf": 1.23,
+    "wr_pct": 34.1,
+    "maxdd_pct": 5.07,
+    "fees_idr": 0,
+    "funding_idr": 0,
+    "avg_notional_usd": 11.43,
+    "why": {
+     "TP": 14,
+     "SL": 16,
+     "BE": 11,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 51,
+    "net_idr": -2814,
+    "net_pct": -2.81,
+    "pf": 0.881,
+    "wr_pct": 29.4,
+    "maxdd_pct": 8.11,
+    "fees_idr": 0,
+    "funding_idr": 0,
+    "avg_notional_usd": 11.82,
+    "why": {
+     "TP": 15,
+     "SL": 24,
+     "BE": 12,
+     "END": 0
+    }
+   }
+  }
+ },
+ "ETHUSDT_H1": {
+  "A_konfluensi_TP1.43": {
+   "JanMei2026": {
+    "trades": 10,
+    "net_idr": 2278,
+    "net_pct": 2.28,
+    "pf": 1.69,
+    "wr_pct": 50.0,
+    "maxdd_pct": 1.99,
+    "fees_idr": 1170,
+    "funding_idr": 3,
+    "avg_notional_usd": 4.43,
+    "why": {
+     "TP": 5,
+     "SL": 3,
+     "BE": 2,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 15,
+    "net_idr": -3060,
+    "net_pct": -3.06,
+    "pf": 0.594,
+    "wr_pct": 26.7,
+    "maxdd_pct": 6.02,
+    "fees_idr": 2261,
+    "funding_idr": 34,
+    "avg_notional_usd": 5.71,
+    "why": {
+     "TP": 4,
+     "SL": 7,
+     "BE": 4,
+     "END": 0
+    }
+   }
+  },
+  "B_+delta_orderflow": {
+   "JanMei2026": {
+    "trades": 7,
+    "net_idr": -1183,
+    "net_pct": -1.18,
+    "pf": 0.64,
+    "wr_pct": 28.6,
+    "maxdd_pct": 3.11,
+    "fees_idr": 816,
+    "funding_idr": 3,
+    "avg_notional_usd": 4.41,
+    "why": {
+     "TP": 2,
+     "SL": 3,
+     "BE": 2,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 6,
+    "net_idr": 98,
+    "net_pct": 0.1,
+    "pf": 1.042,
+    "wr_pct": 33.3,
+    "maxdd_pct": 2.26,
+    "fees_idr": 681,
+    "funding_idr": 29,
+    "avg_notional_usd": 4.3,
+    "why": {
+     "TP": 2,
+     "SL": 2,
+     "BE": 2,
+     "END": 0
+    }
+   }
+  },
+  "C_+delta+sweep_wajib": {
+   "JanMei2026": {
+    "trades": 5,
+    "net_idr": -2077,
+    "net_pct": -2.08,
+    "pf": 0.331,
+    "wr_pct": 20.0,
+    "maxdd_pct": 3.11,
+    "fees_idr": 514,
+    "funding_idr": 3,
+    "avg_notional_usd": 3.89,
+    "why": {
+     "TP": 1,
+     "SL": 3,
+     "BE": 1,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 5,
+    "net_idr": -1166,
+    "net_pct": -1.17,
+    "pf": 0.491,
+    "wr_pct": 20.0,
+    "maxdd_pct": 2.26,
+    "fees_idr": 611,
+    "funding_idr": 29,
+    "avg_notional_usd": 4.63,
+    "why": {
+     "TP": 1,
+     "SL": 2,
+     "BE": 2,
+     "END": 0
+    }
+   }
+  },
+  "D_konfluensi_TP2R": {
+   "JanMei2026": {
+    "trades": 9,
+    "net_idr": 1270,
+    "net_pct": 1.27,
+    "pf": 1.376,
+    "wr_pct": 33.3,
+    "maxdd_pct": 3.18,
+    "fees_idr": 1039,
+    "funding_idr": 11,
+    "avg_notional_usd": 4.37,
+    "why": {
+     "TP": 3,
+     "SL": 3,
+     "BE": 3,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 15,
+    "net_idr": -4460,
+    "net_pct": -4.46,
+    "pf": 0.425,
+    "wr_pct": 13.3,
+    "maxdd_pct": 6.01,
+    "fees_idr": 2245,
+    "funding_idr": 48,
+    "avg_notional_usd": 5.67,
+    "why": {
+     "TP": 2,
+     "SL": 7,
+     "BE": 6,
+     "END": 0
+    }
+   }
+  },
+  "E_skor>=7_+delta": {
+   "JanMei2026": {
+    "trades": 0,
+    "net_idr": 0,
+    "net_pct": 0.0,
+    "pf": null,
+    "wr_pct": 0,
+    "maxdd_pct": 0.0,
+    "fees_idr": 0,
+    "funding_idr": 0,
+    "avg_notional_usd": 0,
+    "why": {
+     "TP": 0,
+     "SL": 0,
+     "BE": 0,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 3,
+    "net_idr": 841,
+    "net_pct": 0.84,
+    "pf": 3.978,
+    "wr_pct": 33.3,
+    "maxdd_pct": 0.28,
+    "fees_idr": 397,
+    "funding_idr": 29,
+    "avg_notional_usd": 5.01,
+    "why": {
+     "TP": 1,
+     "SL": 0,
+     "BE": 2,
+     "END": 0
+    }
+   }
+  },
+  "F_maker_fee0.04_+delta": {
+   "JanMei2026": {
+    "trades": 7,
+    "net_idr": -462,
+    "net_pct": -0.46,
+    "pf": 0.851,
+    "wr_pct": 28.6,
+    "maxdd_pct": 3.01,
+    "fees_idr": 227,
+    "funding_idr": 3,
+    "avg_notional_usd": 4.91,
+    "why": {
+     "TP": 2,
+     "SL": 3,
+     "BE": 2,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 6,
+    "net_idr": 608,
+    "net_pct": 0.61,
+    "pf": 1.287,
+    "wr_pct": 33.3,
+    "maxdd_pct": 2.07,
+    "fees_idr": 187,
+    "funding_idr": 32,
+    "avg_notional_usd": 4.73,
+    "why": {
+     "TP": 2,
+     "SL": 2,
+     "BE": 2,
+     "END": 0
+    }
+   }
+  },
+  "G_tanpa_biaya_diagnostik": {
+   "JanMei2026": {
+    "trades": 7,
+    "net_idr": -178,
+    "net_pct": -0.18,
+    "pf": 0.941,
+    "wr_pct": 28.6,
+    "maxdd_pct": 2.97,
+    "fees_idr": 0,
+    "funding_idr": 3,
+    "avg_notional_usd": 5.1,
+    "why": {
+     "TP": 2,
+     "SL": 3,
+     "BE": 2,
+     "END": 0
+    }
+   },
+   "JunNov2026": {
+    "trades": 6,
+    "net_idr": 801,
+    "net_pct": 0.8,
+    "pf": 1.391,
+    "wr_pct": 33.3,
+    "maxdd_pct": 1.99,
+    "fees_idr": 0,
+    "funding_idr": 33,
+    "avg_notional_usd": 4.9,
+    "why": {
+     "TP": 2,
+     "SL": 2,
+     "BE": 2,
+     "END": 0
+    }
+   }
+  }
+ }
+}

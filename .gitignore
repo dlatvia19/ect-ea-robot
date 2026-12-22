@@ -2,5 +2,6 @@
 # tidak ikut backup GitHub (snapshot hanya UTF-8).
 research-v131/data/
 research-multipair/data/
+research-futures/data/
 __pycache__/
 *.log
